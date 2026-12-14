@@ -63,7 +63,7 @@ const T = {
     upiRef: 'UPI reference / UTR no.', thanksGift: 'Thank you for your generosity! The treasurer will verify your gift.',
     install: 'Install the GCC app', installBtn: 'Install', iosInstall: 'Tap Share ⬆︎ then "Add to Home Screen"',
     shared: 'Link copied', contact: 'Contact us',
-    serviceTimings: 'Service timings', ourChannels: 'Our YouTube channels', videos: 'videos', subscribe: 'Subscribe', latest: 'Latest', showMore: 'Show more', noResults: 'No videos match. Try another filter or word.', location: 'Location', prayerCounselling: 'Prayer & counselling', callUs: 'Call for prayer'
+    serviceTimings: 'Service timings', ourChannels: 'Our YouTube channels', videos: 'videos', subscribe: 'Subscribe', latest: 'Latest', showMore: 'Show more', allVideos: 'All videos', devotions: 'Morning Devotions', bibleStudy: 'Bible Study', noResults: 'No videos match. Try another filter or word.', location: 'Location', prayerCounselling: 'Prayer & counselling', callUs: 'Call for prayer'
   },
   hi: {
     home: 'होम', watch: 'देखें', connect: 'जुड़ें', care: 'प्रार्थना', give: 'भेंट',
@@ -101,7 +101,7 @@ const T = {
     upiRef: 'UPI संदर्भ / UTR नंबर', thanksGift: 'आपकी उदारता के लिए धन्यवाद! कोषाध्यक्ष आपकी भेंट की पुष्टि करेंगे।',
     install: 'GCC ऐप इंस्टॉल करें', installBtn: 'इंस्टॉल', iosInstall: 'Share ⬆︎ दबाएँ, फिर "Add to Home Screen"',
     shared: 'लिंक कॉपी हो गया', contact: 'संपर्क करें',
-    serviceTimings: 'आराधना का समय', ourChannels: 'हमारे YouTube चैनल', videos: 'वीडियो', subscribe: 'सब्सक्राइब करें', latest: 'नवीनतम', showMore: 'और दिखाएँ', noResults: 'कोई वीडियो नहीं मिला। कोई और फ़िल्टर या शब्द आज़माएँ।', location: 'पता', prayerCounselling: 'प्रार्थना एवं परामर्श', callUs: 'प्रार्थना के लिए कॉल करें'
+    serviceTimings: 'आराधना का समय', ourChannels: 'हमारे YouTube चैनल', videos: 'वीडियो', subscribe: 'सब्सक्राइब करें', latest: 'नवीनतम', showMore: 'और दिखाएँ', allVideos: 'सभी वीडियो', devotions: 'प्रातः मनन', bibleStudy: 'बाइबल अध्ययन', noResults: 'कोई वीडियो नहीं मिला। कोई और फ़िल्टर या शब्द आज़माएँ।', location: 'पता', prayerCounselling: 'प्रार्थना एवं परामर्श', callUs: 'प्रार्थना के लिए कॉल करें'
   }
 };
 const t = k => (T[LANG] && T[LANG][k]) || T.en[k] || k;
@@ -164,10 +164,12 @@ function thumbSrc(s, small) {
   if (s.youtube && s.id) return `https://i.ytimg.com/vi/${encodeURIComponent(s.id)}/${small ? 'mqdefault' : 'hqdefault'}.jpg`;
   return s.thumb || '';
 }
+const fmtDur = sec => { sec = Number(sec) || 0; if (!sec) return ''; const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, x = String(sec % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
 function thumbHtml(s, opts = {}) {
   const src = opts.player ? (s.thumb || thumbSrc(s)) : thumbSrc(s, opts.small);
   const img = src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.remove()"><div class="ph ph-under">${esc(s.title)}</div>` : `<div class="ph">${esc(s.title)}</div>`;
-  return `<div class="thumb" ${opts.player ? `data-vid="${esc(s.youtube ? s.id : '')}"` : ''}>${img}${opts.player ? '<button class="play" aria-label="Play"></button>' : ''}</div>`;
+  const badge = !opts.player && (s.short || s.duration) ? `<span class="dur">${s.short && !s.duration ? 'Short' : esc(fmtDur(s.duration))}</span>` : '';
+  return `<div class="thumb" ${opts.player ? `data-vid="${esc(s.youtube ? s.id : '')}"` : ''}>${img}${badge}${opts.player ? '<button class="play" aria-label="Play"></button>' : ''}</div>`;
 }
 function sermonMeta(s) { return [fmtDate(s.date), s.speaker, s.scripture].filter(Boolean).map(esc).join(' · '); }
 function sermonRow(s) {
@@ -196,11 +198,19 @@ const emptyView = () => `<div class="empty">${t('empty')}</div>`;
 
 /* Lite YouTube: load the iframe only when tapped (saves mobile data) */
 function wirePlayers(root = app) {
-  $$('.thumb[data-vid] .play', root).forEach(btn => btn.addEventListener('click', () => {
-    const box = btn.parentElement, id = box.dataset.vid;
-    if (!id) { toast(t('videoDemo')); return; }
-    box.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="Sermon video"></iframe>`;
-  }));
+  // The whole picture is the play button (not just the circle)
+  $$('.thumb[data-vid]', root).forEach(box => {
+    box.classList.add('playable');
+    box.setAttribute('role', 'button'); box.setAttribute('tabindex', '0'); box.setAttribute('aria-label', 'Play video');
+    const play = () => {
+      if (box.querySelector('iframe')) return;
+      const id = box.dataset.vid;
+      if (!id) { toast(t('videoDemo')); return; }
+      box.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="Sermon video"></iframe>`;
+    };
+    box.addEventListener('click', play);
+    box.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); play(); } });
+  });
 }
 
 /* ---------- Service timings ----------
@@ -398,11 +408,18 @@ const isKhasi = v => v.channel === 'main' && (String(v.language).toUpperCase() =
 // and so is anything marked Khasi/Hindi or with Khasi/Hindi in the title.
 const isEnglish = v => v.channel === 'main' && String(v.language || 'EN').toUpperCase() === 'EN'
   && !COMBINED.test(v.title || '') && !KHASI_WORDS.test(v.title || '') && !HINDI_WORDS.test(v.title || '') && !/[\u0900-\u097F]/.test(v.title || '');
+// Video types (second button row, on every tab). Edit the word lists to fine-tune.
+const DEVOTION_WORDS = /devotion|मनन/i;
+const BIBLE_WORDS    = /bible\s*study|बाइबल\s*अध्ययन|बाइबिल\s*अध्ययन/i;
+const isShort    = v => !!v.short || /#shorts?\b/i.test(v.title || '');
+const isDevotion = v => DEVOTION_WORDS.test(v.title || '');
+const isBible    = v => BIBLE_WORDS.test(v.title || '');
+const TYPE_FILTERS = { SHORTS: isShort, DEV: isDevotion, BIBLE: isBible };
+
+// Each tab shows ONLY its own YouTube channel. The filter buttons on the Sermons tab
+// (English / Khasi / Hindi / Children) then pick from the church's own sermons.
 function videosFor(key, all) {
-  if (key === 'main') return all;               // Sermons tab = every video from every channel
-  if (key === 'hindi') return all.filter(isHindi);
-  if (key === 'kids') return all.filter(isKids);
-  return all.filter(v => v.channel === key);
+  return all.filter(v => (v.channel || 'main') === key);
 }
 
 /* Short tab labels so all channels fit side by side */
@@ -424,9 +441,10 @@ async function pageWatch(chKey) {
   const cur = channels.find(c => c.key === chKey) || channels[0];
   const list = videosFor(cur.key, allV).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));   // newest first
   const series = cur.key === 'main' ? (d.series || []).filter(x => x.count) : [];
-  const st = WATCH_STATE[cur.key] || (WATCH_STATE[cur.key] = { sel: 'all', q: '', shown: PAGE_SIZE, y: 0 });
+  const st = WATCH_STATE[cur.key] || (WATCH_STATE[cur.key] = { sel: 'all', type: 'all', q: '', shown: PAGE_SIZE, y: 0 });
   const filters = { EN: isEnglish, KH: isKhasi, HI: isHindi, KIDS: isKids };
   const FILTERS = [['all', t('all')], ['EN', 'English'], ['KH', 'Khasi'], ['HI', 'Hindi'], ['KIDS', 'Children']];
+  const TYPES = [['all', t('all')], ['SHORTS', 'Shorts'], ['DEV', t('devotions')], ['BIBLE', t('bibleStudy')]];
 
   app.innerHTML = `
     <div class="watch-top">
@@ -435,6 +453,8 @@ async function pageWatch(chKey) {
           ${avatarHtml(c, 'seg-av')}<span class="seg-lbl">${esc(chShort(c))}</span></a>`).join('')}</div>` : ''}
       ${cur.key === 'main' ? `<div class="fchips" role="group" aria-label="Filter">${FILTERS.map(([k, l]) =>
         `<button class="fchip ${st.sel === k ? 'on' : ''}" data-l="${k}" aria-pressed="${st.sel === k}">${esc(l)}</button>`).join('')}</div>` : ''}
+      <div class="tchips" role="group" aria-label="Video type">${TYPES.map(([k, l]) =>
+        `<button class="tchip ${st.type === k ? 'on' : ''}" data-t="${k}" aria-pressed="${st.type === k}">${k === 'SHORTS' ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 15.5v-7l6 3.5z"/></svg>' : ''}${esc(l)}</button>`).join('')}</div>
       <label class="wsearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
         <input id="q" type="search" value="${esc(st.q)}" placeholder="${esc(t('search'))}" aria-label="${esc(t('search'))}" autocomplete="off">
       </label>
@@ -459,6 +479,7 @@ async function pageWatch(chKey) {
     const words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
     const out = list.filter(v => {
       if (st.sel !== 'all' && filters[st.sel] && !filters[st.sel](v)) return false;
+      if (st.type !== 'all' && TYPE_FILTERS[st.type] && !TYPE_FILTERS[st.type](v)) return false;
       if (!words.length) return true;
       const hay = [v.title, v.speaker, v.series, v.scripture, v.summary].join(' ').toLowerCase();
       return words.every(w => hay.includes(w));
@@ -476,7 +497,7 @@ async function pageWatch(chKey) {
       </a>` : '';
 
     // Series only on the Sermons tab, when not filtering/searching
-    $('#seriesBox').innerHTML = (series.length && browsing && st.sel === 'all')
+    $('#seriesBox').innerHTML = (series.length && browsing && st.sel === 'all' && st.type === 'all')
       ? `<div class="section"><h2>${t('series')}</h2></div><div class="hscroll series-row">${series.map(seriesTile).join('')}</div>` : '';
 
     // Remaining videos, grouped by month, paged
@@ -501,6 +522,11 @@ async function pageWatch(chKey) {
   $$('.fchip').forEach(b => b.addEventListener('click', () => {
     st.sel = b.dataset.l;
     $$('.fchip').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+    draw();
+  }));
+  $$('.tchip').forEach(b => b.addEventListener('click', () => {
+    st.type = b.dataset.t;
+    $$('.tchip').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
     draw();
   }));
   $('#more').addEventListener('click', () => { st.shown += PAGE_SIZE * 2; draw(true); });
@@ -928,7 +954,10 @@ function demoApi(action, p) {
     { id: 'demo3', title: 'The Unforgiving Servant', date: iso(-14) + 'T10:30:00', speaker: 'Senior Pastor', series: 'stewardship', scripture: 'Matthew 18:21–35', language: 'EN' },
     { id: 'demo4', title: 'Emmanuel — God With Us', date: iso(-21) + 'T10:30:00', speaker: 'Guest Speaker', series: '', scripture: 'Isaiah 7:14', language: 'EN' },
     { id: 'demo5', title: 'The Rich Fool', date: iso(-28) + 'T10:30:00', speaker: 'Pastor', series: 'stewardship', scripture: 'Luke 12:13–21', language: 'EN' }
-    , { id: 'kh1', title: 'Ka Jingduwai', date: iso(-3) + 'T10:00:00', speaker: 'Elder L. Diengdoh', language: 'KH' },
+    , { id: 'sh1', title: 'Christmas is about Jesus #shorts', date: iso(-1) + 'T18:00:00', language: 'EN', duration: 42, short: true },
+    { id: 'dv1', title: 'Morning Devotion — Trust in the Lord', date: iso(-2) + 'T06:30:00', speaker: 'Pastor', language: 'EN', duration: 912 },
+    { id: 'bs1', title: 'Bible Study — Book of Ruth (Part 2)', date: iso(-4) + 'T18:30:00', speaker: 'Senior Pastor', language: 'KH', duration: 3755 },
+    { id: 'kh1', title: 'Ka Jingduwai', date: iso(-3) + 'T10:00:00', speaker: 'Elder L. Diengdoh', language: 'KH' },
     { id: 'comb1', title: 'Combined Service — Christmas Sunday', date: iso(-1) + 'T10:00:00', speaker: 'Senior Pastor', language: 'EN' },
     { id: 'kids1', title: 'Noah and the Big Boat — Sunday School', date: iso(-2) + 'T10:00:00', channel: 'kids', language: 'EN' },
     { id: 'kids2', title: 'Christmas Action Song 2026', date: iso(-9) + 'T10:00:00', channel: 'kids', language: 'EN' },
