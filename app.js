@@ -258,6 +258,32 @@ function nextService() {
   });
   return occ.find(o => o.live) || occ.sort((a, b) => a.at - b.at)[0];
 }
+/* ---------- Home banner: church photo + welcome (no live/countdown) ----------
+ * Photo: upload your own picture to GitHub as  images/church.jpg
+ * (or put any image link in Settings ▸ heroImage). Without a photo, a branded banner shows. */
+function heroHtml(d) {
+  const photo = safeUrl(SETTINGS.heroImage) || 'images/church.jpg';
+  const nx = nextService();
+  const when = nx ? `${nx.at.toLocaleDateString(locale(), { weekday: 'long' })} · ${fmtHM(nx.svc.h, nx.svc.m)}` : '';
+  const latest = d && d.latest;
+  return `<section class="hero2">
+    <div class="hero2-media">
+      <img src="${esc(photo)}" alt="Grace Covenant Church, Shillong" decoding="async" onerror="this.closest('.hero2').classList.add('no-photo');this.remove()">
+      <img class="hero2-emblem" src="icons/icon-512.png" alt="" aria-hidden="true">
+    </div>
+    <div class="hero2-body">
+      <div class="eyebrow">${esc(S('tagline') || 'Welcome home')}</div>
+      <h1>Grace Covenant Church</h1>
+      <p class="hero2-tag">Reaching the world through the Five Fold Ministry</p>
+      ${nx ? `<a class="hero2-next" href="#/connect"><span class="dot"></span><span><strong>${esc(nx.svc.name)}</strong> · ${esc(when)}</span><span aria-hidden="true">›</span></a>` : ''}
+      <div class="hero2-actions">
+        ${latest ? `<a class="btn btn-gold" href="#/sermon/${encodeURIComponent(latest.id)}">▶ ${t('latestSermon')}</a>` : `<a class="btn btn-gold" href="#/watch">▶ ${t('sermons')}</a>`}
+        ${safeUrl(SETTINGS.mapUrl) ? `<a class="btn btn-glass" href="${esc(SETTINGS.mapUrl)}" target="_blank" rel="noopener">📍 ${t('directions')}</a>` : `<a class="btn btn-glass" href="#/newhere">👋 ${t('newHere')}</a>`}
+      </div>
+    </div>
+  </section>`;
+}
+
 function serviceCardHtml() {
   const handle = String(SETTINGS.youtubeHandle || '@gracecovenantchurchshillong').replace(/^@?/, '@');
   const liveUrl = `https://www.youtube.com/${handle}/live`;
@@ -345,7 +371,7 @@ async function pageHome() {
   applySettings(d.settings);
   const dev = d.devotional;
   app.innerHTML = `
-    ${serviceCardHtml()}
+    ${heroHtml(d)}
     ${dev ? `<div class="section"><h2>${t('todaysWord')}</h2><a href="#/devotionals">${t('devotionals')} →</a></div>
       <div class="card verse-card"><div class="eyebrow">${esc(dev.theme || '')}</div><h3>${esc(dev.title)}</h3>
       ${dev.verse ? `<p class="verse">“${esc(dev.verse)}”</p><div class="ref">${esc(dev.verseRef)}</div>` : ''}
@@ -379,7 +405,6 @@ async function pageHome() {
     <div class="card" style="margin-top:22px"><div class="newhere row"><div class="spacer"><h3>${t('newHere')}</h3><p class="small muted">${t('connectCardIntro')}</p></div></div>
       <a class="btn btn-block" href="#/newhere">${t('connectCard')} →</a></div>
     ${contactFooter()}`;
-  tickService(); timers.push(setInterval(tickService, 30000));
 }
 
 function contactFooter() {

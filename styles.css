@@ -387,3 +387,31 @@ textarea.input { min-height: 110px; resize: vertical; }
 .tchips { display: grid; grid-template-columns: .7fr 1fr 1.35fr 1.15fr; gap: 5px; overflow: visible; }
 .tchip { min-width: 0; padding: 6px 4px; font-size: .76rem; line-height: 1.15; white-space: normal; text-align: center; min-height: 34px; }
 @media (max-width: 370px) { .seg-av { display: none; } .tchip svg { display: none; } }
+
+/* ============================================================
+   HOME BANNER (photo)
+   ============================================================ */
+.hero2 { position: relative; margin: -16px -16px 0; color: #fff; background: var(--navy); overflow: hidden; }
+.hero2-media { position: relative; aspect-ratio: 4 / 3; max-height: 420px; width: 100%; overflow: hidden; background: radial-gradient(120% 90% at 80% 10%, #2b5b80 0%, var(--navy) 55%, #0b1d2e 100%); }
+.hero2-media > img:first-child { width: 100%; height: 100%; object-fit: cover; object-position: center 40%; display: block; }
+.hero2-media::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(11,29,46,0) 30%, rgba(11,29,46,.55) 62%, rgba(11,29,46,.95) 100%); }
+.hero2-emblem { display: none; }
+.hero2.no-photo .hero2-emblem { display: block; position: absolute; width: 58%; max-width: 260px; left: 50%; top: 42%; transform: translate(-50%, -50%); border-radius: 28px; opacity: .95; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
+.hero2-body { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 18px 20px; z-index: 1; }
+.hero2 .eyebrow { color: var(--gold); }
+.hero2 h1 { color: #fff; font-size: 1.85rem; margin: 4px 0 2px; text-shadow: 0 2px 12px rgba(0,0,0,.35); }
+.hero2-tag { margin: 0 0 12px; font-size: .88rem; opacity: .9; font-style: italic; }
+.hero2-next { display: flex; align-items: center; gap: 10px; color: #fff !important; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 12px; padding: 9px 12px; font-size: .86rem; margin-bottom: 12px; }
+.hero2-next > span:nth-child(2) { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero2-next .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); flex: none; }
+.hero2-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.btn-glass { background: rgba(255,255,255,.14); color: #fff !important; border: 1px solid rgba(255,255,255,.3); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+@media (min-width: 600px) { .hero2 { margin: 0; border-radius: 20px; } .hero2-media { aspect-ratio: 16 / 9; } }
+/* banner v2.1: photo gets its own space, text starts over the bottom edge only */
+.hero2-media { aspect-ratio: 16 / 11; max-height: 460px; }
+.hero2-media::after { background: linear-gradient(180deg, rgba(11,29,46,0) 55%, rgba(11,29,46,.75) 85%, var(--navy) 100%); }
+.hero2-body { position: relative; margin-top: -64px; padding: 0 18px 20px; }
+.hero2.no-photo .hero2-emblem { width: 44%; max-width: 220px; top: 44%; border-radius: 24px; }
+.hero2-actions .btn { white-space: nowrap; padding: 12px 8px; font-size: .95rem; }
+.hero2.no-photo .hero2-emblem { width: 38%; top: 40%; }
+@media (max-width: 370px) { .hero2-actions .btn { font-size: .88rem; } .hero2 h1 { font-size: 1.65rem; } }
