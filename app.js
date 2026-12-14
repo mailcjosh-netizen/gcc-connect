@@ -63,7 +63,7 @@ const T = {
     upiRef: 'UPI reference / UTR no.', thanksGift: 'Thank you for your generosity! The treasurer will verify your gift.',
     install: 'Install the GCC app', installBtn: 'Install', iosInstall: 'Tap Share ⬆︎ then "Add to Home Screen"',
     shared: 'Link copied', contact: 'Contact us',
-    serviceTimings: 'Service timings', ourChannels: 'Our YouTube channels', videos: 'videos', subscribe: 'Subscribe', location: 'Location', prayerCounselling: 'Prayer & counselling', callUs: 'Call for prayer'
+    serviceTimings: 'Service timings', ourChannels: 'Our YouTube channels', videos: 'videos', subscribe: 'Subscribe', latest: 'Latest', showMore: 'Show more', noResults: 'No videos match. Try another filter or word.', location: 'Location', prayerCounselling: 'Prayer & counselling', callUs: 'Call for prayer'
   },
   hi: {
     home: 'होम', watch: 'देखें', connect: 'जुड़ें', care: 'प्रार्थना', give: 'भेंट',
@@ -101,7 +101,7 @@ const T = {
     upiRef: 'UPI संदर्भ / UTR नंबर', thanksGift: 'आपकी उदारता के लिए धन्यवाद! कोषाध्यक्ष आपकी भेंट की पुष्टि करेंगे।',
     install: 'GCC ऐप इंस्टॉल करें', installBtn: 'इंस्टॉल', iosInstall: 'Share ⬆︎ दबाएँ, फिर "Add to Home Screen"',
     shared: 'लिंक कॉपी हो गया', contact: 'संपर्क करें',
-    serviceTimings: 'आराधना का समय', ourChannels: 'हमारे YouTube चैनल', videos: 'वीडियो', subscribe: 'सब्सक्राइब करें', location: 'पता', prayerCounselling: 'प्रार्थना एवं परामर्श', callUs: 'प्रार्थना के लिए कॉल करें'
+    serviceTimings: 'आराधना का समय', ourChannels: 'हमारे YouTube चैनल', videos: 'वीडियो', subscribe: 'सब्सक्राइब करें', latest: 'नवीनतम', showMore: 'और दिखाएँ', noResults: 'कोई वीडियो नहीं मिला। कोई और फ़िल्टर या शब्द आज़माएँ।', location: 'पता', prayerCounselling: 'प्रार्थना एवं परामर्श', callUs: 'प्रार्थना के लिए कॉल करें'
   }
 };
 const t = k => (T[LANG] && T[LANG][k]) || T.en[k] || k;
@@ -159,13 +159,19 @@ async function post(action, body) {
 /* ============================================================
  *  SHARED UI PIECES
  * ============================================================ */
+/* opts.small → 320px YouTube thumbnail (≈15 KB instead of ≈150 KB) for lists */
+function thumbSrc(s, small) {
+  if (s.youtube && s.id) return `https://i.ytimg.com/vi/${encodeURIComponent(s.id)}/${small ? 'mqdefault' : 'hqdefault'}.jpg`;
+  return s.thumb || '';
+}
 function thumbHtml(s, opts = {}) {
-  const img = s.thumb ? `<img src="${esc(s.thumb)}" alt="" loading="lazy">` : `<div class="ph">${esc(s.title)}</div>`;
+  const src = opts.player ? (s.thumb || thumbSrc(s)) : thumbSrc(s, opts.small);
+  const img = src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.remove()"><div class="ph ph-under">${esc(s.title)}</div>` : `<div class="ph">${esc(s.title)}</div>`;
   return `<div class="thumb" ${opts.player ? `data-vid="${esc(s.youtube ? s.id : '')}"` : ''}>${img}${opts.player ? '<button class="play" aria-label="Play"></button>' : ''}</div>`;
 }
 function sermonMeta(s) { return [fmtDate(s.date), s.speaker, s.scripture].filter(Boolean).map(esc).join(' · '); }
 function sermonRow(s) {
-  return `<a class="list-item" href="#/sermon/${encodeURIComponent(s.id)}">${thumbHtml(s)}<div><h3>${esc(s.title)}</h3><div class="meta">${sermonMeta(s)} ${langBadge(s.language)}</div></div></a>`;
+  return `<a class="list-item" href="#/sermon/${encodeURIComponent(s.id)}">${thumbHtml(s, { small: true })}<div><h3>${esc(s.title)}</h3><div class="meta">${sermonMeta(s)} ${langBadge(s.language)}</div></div></a>`;
 }
 function seriesTile(x) {
   const bg = x.image ? `style="--img:url('${esc(x.image)}')"` : '';
@@ -399,44 +405,112 @@ function videosFor(key, all) {
   return all.filter(v => v.channel === key);
 }
 
-/* Channel tabs: Sermons · Children's Ministry · Hindi Section (from Settings ▸ channels) */
+/* Short tab labels so all channels fit side by side */
+const chShort = c => c.key === 'main' ? (LANG === 'hi' ? 'संदेश' : 'Sermons')
+  : c.key === 'kids' ? (LANG === 'hi' ? 'बच्चे' : 'Children')
+  : c.key === 'hindi' ? (LANG === 'hi' ? 'हिंदी' : 'Hindi') : chName(c);
+const avatarHtml = (c, cls) => c.thumb
+  ? `<img class="${cls}" src="${esc(c.thumb)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'${cls} ch-ph',textContent:'${esc(chShort(c).charAt(0))}'}))">`
+  : `<span class="${cls} ch-ph">${esc(chShort(c).charAt(0))}</span>`;
+
+/* Remembers filter / search / scroll per tab, so "Back" from a video returns to the same spot */
+const WATCH_STATE = {};
+const PAGE_SIZE = 24;
+
 async function pageWatch(chKey) {
   const d = await api('sermons');
   const allV = d.sermons || [];
   const channels = (d.channels && d.channels.length) ? d.channels : [{ key: 'main', name: t('sermons') }];
   const cur = channels.find(c => c.key === chKey) || channels[0];
-  const list = videosFor(cur.key, allV);
-  const series = cur.key === 'main' ? (d.series || []) : [];
-  let q = '', sel = 'all';
-  const filters = { EN: isEnglish, HI: isHindi, KH: isKhasi, KIDS: isKids };
-  app.innerHTML = `<h1>${t('watch')}</h1>
-    ${channels.length > 1 ? `<div class="ch-seg" role="tablist" style="--n:${channels.length}">${channels.map(c => `<a role="tab" class="ch-seg-btn ${c.key === cur.key ? 'on' : ''}" href="#/watch/${encodeURIComponent(c.key)}" aria-selected="${c.key === cur.key}">
-      ${c.thumb ? `<img src="${esc(c.thumb)}" alt="" loading="lazy">` : `<span class="ch-ph">${esc(chName(c).charAt(0))}</span>`}
-      <span class="ch-seg-name">${esc(chName(c))}</span><span class="ch-seg-count">${videosFor(c.key, allV).length}</span></a>`).join('')}</div>` : ''}
-    <div class="row" style="margin-top:14px"><div class="spacer"><h2>${esc(chName(cur))}</h2><span class="small muted" id="count"></span></div>
-      ${cur.url ? `<a class="btn btn-sm btn-yt" href="${esc(cur.url)}?sub_confirmation=1" target="_blank" rel="noopener">▶ ${t('subscribe')}</a>` : ''}</div>
-    ${cur.key === 'main' ? `<div class="filter-row" id="langChips" role="group" aria-label="Filter">
-      <button class="chip on" data-l="all">${t('all')}</button><button class="chip" data-l="EN">English</button><button class="chip" data-l="KH">Khasi</button><button class="chip" data-l="HI">Hindi</button><button class="chip" data-l="KIDS">Children</button>
-    </div>` : ''}
-    <div style="margin-top:10px"><input class="search" id="q" type="search" placeholder="${esc(t('search'))}" aria-label="${esc(t('search'))}"></div>
-    ${series.length ? `<div class="section" style="margin-top:4px"><h2>${t('series')}</h2></div><div class="hscroll">${series.map(seriesTile).join('')}</div>` : ''}
-    <div class="section" id="listHead" style="margin-top:14px"><h2>${t('videos').charAt(0).toUpperCase() + t('videos').slice(1)}</h2></div>
-    <div class="card tight" id="list"></div>`;
-  const draw = () => {
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = videosFor(cur.key, allV).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));   // newest first
+  const series = cur.key === 'main' ? (d.series || []).filter(x => x.count) : [];
+  const st = WATCH_STATE[cur.key] || (WATCH_STATE[cur.key] = { sel: 'all', q: '', shown: PAGE_SIZE, y: 0 });
+  const filters = { EN: isEnglish, KH: isKhasi, HI: isHindi, KIDS: isKids };
+  const FILTERS = [['all', t('all')], ['EN', 'English'], ['KH', 'Khasi'], ['HI', 'Hindi'], ['KIDS', 'Children']];
+
+  app.innerHTML = `
+    <div class="watch-top">
+      ${channels.length > 1 ? `<div class="seg" role="tablist" style="--n:${channels.length}">${channels.map(c => `
+        <a role="tab" class="seg-btn ${c.key === cur.key ? 'on' : ''}" aria-selected="${c.key === cur.key}" href="#/watch/${encodeURIComponent(c.key)}">
+          ${avatarHtml(c, 'seg-av')}<span class="seg-lbl">${esc(chShort(c))}</span></a>`).join('')}</div>` : ''}
+      ${cur.key === 'main' ? `<div class="fchips" role="group" aria-label="Filter">${FILTERS.map(([k, l]) =>
+        `<button class="fchip ${st.sel === k ? 'on' : ''}" data-l="${k}" aria-pressed="${st.sel === k}">${esc(l)}</button>`).join('')}</div>` : ''}
+      <label class="wsearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="q" type="search" value="${esc(st.q)}" placeholder="${esc(t('search'))}" aria-label="${esc(t('search'))}" autocomplete="off">
+      </label>
+    </div>
+
+    <div class="ch-strip">
+      ${avatarHtml(cur, 'ch-strip-av')}
+      <div class="spacer" style="min-width:0"><div class="ch-strip-name">${esc(chName(cur))}</div><div class="small muted" id="count"></div></div>
+      ${cur.url ? `<a class="yt-sub" href="${esc(cur.url)}?sub_confirmation=1" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23 12s0-3.6-.5-5.3a2.8 2.8 0 00-2-2C18.9 4.2 12 4.2 12 4.2s-6.9 0-8.5.5a2.8 2.8 0 00-2 2C1 8.4 1 12 1 12s0 3.6.5 5.3a2.8 2.8 0 002 2c1.6.5 8.5.5 8.5.5s6.9 0 8.5-.5a2.8 2.8 0 002-2c.5-1.7.5-5.3.5-5.3zM9.8 15.5v-7l6 3.5z"/></svg>${t('subscribe')}</a>` : ''}
+    </div>
+
+    <div id="feat"></div>
+    <div id="seriesBox"></div>
+    <div id="list"></div>
+    <div class="center" style="margin:16px 0 6px"><button class="btn btn-ghost" id="more" hidden></button></div>`;
+
+  const monthKey = v => { const x = toDate(v.date); return x ? x.getFullYear() * 12 + x.getMonth() : -1; };
+  const monthLabel = v => fmtDate(v.date, { month: 'long', year: 'numeric' });
+
+  const draw = (keepShown) => {
+    if (!keepShown) st.shown = PAGE_SIZE;
+    const words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
     const out = list.filter(v => {
-      if (sel !== 'all' && !filters[sel](v)) return false;
+      if (st.sel !== 'all' && filters[st.sel] && !filters[st.sel](v)) return false;
+      if (!words.length) return true;
       const hay = [v.title, v.speaker, v.series, v.scripture, v.summary].join(' ').toLowerCase();
       return words.every(w => hay.includes(w));
     });
     $('#count').textContent = out.length + ' ' + t('videos');
-    $('#list').innerHTML = out.length ? out.slice(0, 200).map(sermonRow).join('') : emptyView();
+    const browsing = !words.length;
+
+    // Featured = newest video in the current view (not while searching)
+    const feat = browsing ? out[0] : null;
+    $('#feat').innerHTML = feat ? `
+      <a class="feat" href="#/sermon/${encodeURIComponent(feat.id)}">
+        <div class="thumb">${(() => { const src = thumbSrc(feat); return src ? `<img src="${esc(src)}" alt="" decoding="async" onerror="this.remove()">` : ''; })()}<div class="ph ph-under">${esc(feat.title)}</div>
+          <span class="feat-play" aria-hidden="true"></span><span class="feat-tag">${t('latest')}</span></div>
+        <div class="feat-body"><h2>${esc(feat.title)}</h2><div class="meta">${sermonMeta(feat)} ${langBadge(feat.language)}</div></div>
+      </a>` : '';
+
+    // Series only on the Sermons tab, when not filtering/searching
+    $('#seriesBox').innerHTML = (series.length && browsing && st.sel === 'all')
+      ? `<div class="section"><h2>${t('series')}</h2></div><div class="hscroll series-row">${series.map(seriesTile).join('')}</div>` : '';
+
+    // Remaining videos, grouped by month, paged
+    const rest = feat ? out.slice(1) : out;
+    const page = rest.slice(0, st.shown);
+    let html = '', lastM = null;
+    page.forEach(v => {
+      const m = monthKey(v);
+      if (browsing && m !== lastM) { html += `${lastM !== null ? '</div>' : ''}<div class="month-h">${esc(monthLabel(v))}</div><div class="card tight vlist">`; lastM = m; }
+      else if (!browsing && lastM === null) { html += '<div class="card tight vlist">'; lastM = 0; }
+      html += sermonRow(v);
+    });
+    if (lastM !== null) html += '</div>';
+    $('#list').innerHTML = out.length ? html : `<div class="empty"><div style="font-size:2rem">🔍</div>${t('noResults')}</div>`;
+    const left = rest.length - page.length;
+    const more = $('#more');
+    more.hidden = left <= 0;
+    more.textContent = `${t('showMore')} (${left})`;
   };
-  $('#q').addEventListener('input', e => { q = e.target.value; draw(); });
-  $$('#langChips .chip').forEach(c => c.addEventListener('click', () => {
-    $$('#langChips .chip').forEach(x => x.classList.remove('on')); c.classList.add('on'); sel = c.dataset.l; draw();
+
+  $('#q').addEventListener('input', e => { st.q = e.target.value; draw(); });
+  $$('.fchip').forEach(b => b.addEventListener('click', () => {
+    st.sel = b.dataset.l;
+    $$('.fchip').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+    draw();
   }));
-  draw();
+  $('#more').addEventListener('click', () => { st.shown += PAGE_SIZE * 2; draw(true); });
+  // remember scroll position for "Back"
+  const saveY = () => { st.y = window.scrollY; };
+  window.addEventListener('scroll', saveY, { passive: true });
+  timers.push({ clear: () => window.removeEventListener('scroll', saveY) });
+
+  draw(true);
+  requestAnimationFrame(() => window.scrollTo(0, st.y || 0));
 }
 
 /* Home: "Our YouTube channels" cards */
@@ -739,14 +813,14 @@ const routes = [
 ];
 
 async function router() {
-  timers.forEach(clearInterval); timers = [];
+  timers.forEach(x => (x && x.clear) ? x.clear() : clearInterval(x)); timers = [];
   const path = (location.hash || '#/home').slice(1);
   for (const [re, fn, tab] of routes) {
     const m = path.match(re);
     if (!m) continue;
     $$('.tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
     app.innerHTML = skeleton();
-    window.scrollTo(0, 0);
+    if (!/^\/watch/.test(path)) window.scrollTo(0, 0);
     try { await fn(...m.slice(1).map(x => x && decodeURIComponent(x))); }
     catch (e) { console.error(e); app.innerHTML = errorView(); }
     app.focus({ preventScroll: true });
@@ -920,6 +994,9 @@ function demoApi(action, p) {
  * ============================================================ */
 applyLang();
 applySettings(SETTINGS);
+// Keep sticky bars just below the header, whatever its height on this phone
+const setTopH = () => document.documentElement.style.setProperty('--top-h', $('.topbar').offsetHeight + 'px');
+setTopH(); window.addEventListener('resize', setTopH);
 if (DEMO) { const n = $('#notice'); n.textContent = t('demo'); n.hidden = false; }
 window.addEventListener('hashchange', router);
 router();
