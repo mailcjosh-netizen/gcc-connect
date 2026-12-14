@@ -17,7 +17,9 @@ const store = {
   set(k, v) { try { localStorage.setItem('gcc.' + k, JSON.stringify(v)); } catch (_) {} }
 };
 
-let LANG = store.get('lang', 'en');
+// Language switch (English / हिंदी). Set to true to bring the button back.
+const ENABLE_LANG_SWITCH = false;
+let LANG = ENABLE_LANG_SWITCH ? store.get('lang', 'en') : 'en';
 let SETTINGS = store.get('settings', {});
 let timers = [];
 
@@ -376,39 +378,64 @@ function contactFooter() {
 const chName = c => (LANG === 'hi' && c.nameHi) || c.name;
 
 /* Channel tabs: Sermons · Children's Ministry · Hindi Section … (from Settings ▸ channels) */
+/* ---------- Watch: which videos belong where ----------
+ * Edit these word lists to fine-tune the Hindi and Children filters (matched in video titles). */
+const HINDI_WORDS = /hindi|हिंदी|हिन्दी|translat|combined/i;
+const KIDS_WORDS  = /child|kids|sunday\s*school|vbs|combined/i;
+const KHASI_WORDS = /khasi/i;
+const COMBINED    = /combined/i;   // combined services show under every language
+const isHindi = v => v.channel === 'hindi' || String(v.language).toUpperCase() === 'HI' || HINDI_WORDS.test(v.title || '');
+const isKids  = v => v.channel === 'kids' || KIDS_WORDS.test(v.title || '');
+// English / Khasi = church sermons only (main channel), never Children's or Hindi Section uploads
+const isKhasi = v => v.channel === 'main' && (String(v.language).toUpperCase() === 'KH' || KHASI_WORDS.test(v.title || '') || COMBINED.test(v.title || ''));
+// English = English-language church sermons only. Combined services are left out (not all have English translation),
+// and so is anything marked Khasi/Hindi or with Khasi/Hindi in the title.
+const isEnglish = v => v.channel === 'main' && String(v.language || 'EN').toUpperCase() === 'EN'
+  && !COMBINED.test(v.title || '') && !KHASI_WORDS.test(v.title || '') && !HINDI_WORDS.test(v.title || '') && !/[\u0900-\u097F]/.test(v.title || '');
+function videosFor(key, all) {
+  if (key === 'main') return all;               // Sermons tab = every video from every channel
+  if (key === 'hindi') return all.filter(isHindi);
+  if (key === 'kids') return all.filter(isKids);
+  return all.filter(v => v.channel === key);
+}
+
+/* Channel tabs: Sermons · Children's Ministry · Hindi Section (from Settings ▸ channels) */
 async function pageWatch(chKey) {
   const d = await api('sermons');
-  const channels = (d.channels && d.channels.length) ? d.channels : [{ key: 'main', name: t('sermons'), count: (d.sermons || []).length }];
+  const allV = d.sermons || [];
+  const channels = (d.channels && d.channels.length) ? d.channels : [{ key: 'main', name: t('sermons') }];
   const cur = channels.find(c => c.key === chKey) || channels[0];
-  const all = (d.sermons || []).filter(s => (s.channel || 'main') === cur.key);
+  const list = videosFor(cur.key, allV);
   const series = cur.key === 'main' ? (d.series || []) : [];
   let q = '', sel = 'all';
+  const filters = { EN: isEnglish, HI: isHindi, KH: isKhasi, KIDS: isKids };
   app.innerHTML = `<h1>${t('watch')}</h1>
-    ${channels.length > 1 ? `<div class="ch-tabs" role="tablist">${channels.map(c => `<a role="tab" class="ch-tab ${c.key === cur.key ? 'on' : ''}" href="#/watch/${encodeURIComponent(c.key)}" aria-selected="${c.key === cur.key}">
-      ${c.thumb ? `<img src="${esc(c.thumb)}" alt="" loading="lazy">` : `<span class="ch-ph">${esc(chName(c).charAt(0))}</span>`}<span>${esc(chName(c))}</span></a>`).join('')}</div>` : ''}
-    <div class="row" style="margin-top:12px"><div class="spacer"><h2>${esc(chName(cur))}</h2><span class="small muted">${all.length} ${t('videos')}</span></div>
+    ${channels.length > 1 ? `<div class="ch-seg" role="tablist" style="--n:${channels.length}">${channels.map(c => `<a role="tab" class="ch-seg-btn ${c.key === cur.key ? 'on' : ''}" href="#/watch/${encodeURIComponent(c.key)}" aria-selected="${c.key === cur.key}">
+      ${c.thumb ? `<img src="${esc(c.thumb)}" alt="" loading="lazy">` : `<span class="ch-ph">${esc(chName(c).charAt(0))}</span>`}
+      <span class="ch-seg-name">${esc(chName(c))}</span><span class="ch-seg-count">${videosFor(c.key, allV).length}</span></a>`).join('')}</div>` : ''}
+    <div class="row" style="margin-top:14px"><div class="spacer"><h2>${esc(chName(cur))}</h2><span class="small muted" id="count"></span></div>
       ${cur.url ? `<a class="btn btn-sm btn-yt" href="${esc(cur.url)}?sub_confirmation=1" target="_blank" rel="noopener">▶ ${t('subscribe')}</a>` : ''}</div>
-    ${series.length ? `<div class="section" style="margin-top:12px"><h2>${t('series')}</h2></div><div class="hscroll">${series.map(seriesTile).join('')}</div>` : ''}
-    <div style="margin-top:16px"><input class="search" id="q" type="search" placeholder="${esc(t('search'))}" aria-label="${esc(t('search'))}">
-    ${cur.key === 'main' ? `<div class="chips" id="langChips">
-      <button class="chip on" data-l="all">${t('all')}</button><button class="chip" data-l="EN">English</button><button class="chip" data-l="HI">हिंदी</button><button class="chip" data-l="KH">Khasi</button>
-    </div>` : ''}</div>
+    ${cur.key === 'main' ? `<div class="filter-row" id="langChips" role="group" aria-label="Filter">
+      <button class="chip on" data-l="all">${t('all')}</button><button class="chip" data-l="EN">English</button><button class="chip" data-l="KH">Khasi</button><button class="chip" data-l="HI">Hindi</button><button class="chip" data-l="KIDS">Children</button>
+    </div>` : ''}
+    <div style="margin-top:10px"><input class="search" id="q" type="search" placeholder="${esc(t('search'))}" aria-label="${esc(t('search'))}"></div>
+    ${series.length ? `<div class="section" style="margin-top:4px"><h2>${t('series')}</h2></div><div class="hscroll">${series.map(seriesTile).join('')}</div>` : ''}
+    <div class="section" id="listHead" style="margin-top:14px"><h2>${t('videos').charAt(0).toUpperCase() + t('videos').slice(1)}</h2></div>
     <div class="card tight" id="list"></div>`;
   const draw = () => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const out = all.filter(s => {
-      const L = String(s.language || '').toUpperCase();
-      if (sel !== 'all' && L && L !== 'BOTH' && L !== sel) return false;
-      const hay = [s.title, s.speaker, s.series, s.scripture, s.summary].join(' ').toLowerCase();
+    const out = list.filter(v => {
+      if (sel !== 'all' && !filters[sel](v)) return false;
+      const hay = [v.title, v.speaker, v.series, v.scripture, v.summary].join(' ').toLowerCase();
       return words.every(w => hay.includes(w));
     });
-    $('#list').innerHTML = out.length ? out.slice(0, 150).map(sermonRow).join('') : emptyView();
+    $('#count').textContent = out.length + ' ' + t('videos');
+    $('#list').innerHTML = out.length ? out.slice(0, 200).map(sermonRow).join('') : emptyView();
   };
   $('#q').addEventListener('input', e => { q = e.target.value; draw(); });
   $$('#langChips .chip').forEach(c => c.addEventListener('click', () => {
     $$('#langChips .chip').forEach(x => x.classList.remove('on')); c.classList.add('on'); sel = c.dataset.l; draw();
   }));
-  const on = $('.ch-tab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
   draw();
 }
 
@@ -745,6 +772,7 @@ function applyLang() {
   $('#installText').textContent = t('install');
   $('#installBtn').textContent = t('installBtn');
 }
+if (!ENABLE_LANG_SWITCH) $('#langBtn').hidden = true;
 $('#langBtn').addEventListener('click', () => { LANG = LANG === 'en' ? 'hi' : 'en'; store.set('lang', LANG); applyLang(); router(); });
 
 let deferredPrompt = null;
@@ -826,7 +854,9 @@ function demoApi(action, p) {
     { id: 'demo3', title: 'The Unforgiving Servant', date: iso(-14) + 'T10:30:00', speaker: 'Senior Pastor', series: 'stewardship', scripture: 'Matthew 18:21–35', language: 'EN' },
     { id: 'demo4', title: 'Emmanuel — God With Us', date: iso(-21) + 'T10:30:00', speaker: 'Guest Speaker', series: '', scripture: 'Isaiah 7:14', language: 'EN' },
     { id: 'demo5', title: 'The Rich Fool', date: iso(-28) + 'T10:30:00', speaker: 'Pastor', series: 'stewardship', scripture: 'Luke 12:13–21', language: 'EN' }
-    , { id: 'kids1', title: 'Noah and the Big Boat — Sunday School', date: iso(-2) + 'T10:00:00', channel: 'kids', language: 'EN' },
+    , { id: 'kh1', title: 'Ka Jingduwai', date: iso(-3) + 'T10:00:00', speaker: 'Elder L. Diengdoh', language: 'KH' },
+    { id: 'comb1', title: 'Combined Service — Christmas Sunday', date: iso(-1) + 'T10:00:00', speaker: 'Senior Pastor', language: 'EN' },
+    { id: 'kids1', title: 'Noah and the Big Boat — Sunday School', date: iso(-2) + 'T10:00:00', channel: 'kids', language: 'EN' },
     { id: 'kids2', title: 'Christmas Action Song 2026', date: iso(-9) + 'T10:00:00', channel: 'kids', language: 'EN' },
     { id: 'hin1', title: 'प्रभु की स्तुति हो — हिंदी आराधना', date: iso(-0) + 'T12:00:00', speaker: 'Pastor', channel: 'hindi', language: 'HI' },
     { id: 'hin2', title: 'क्रिसमस संदेश', date: iso(-7) + 'T12:00:00', channel: 'hindi', language: 'HI' }
