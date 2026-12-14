@@ -411,7 +411,7 @@ const isEnglish = v => v.channel === 'main' && String(v.language || 'EN').toUppe
 // Video types (second button row, on every tab). Edit the word lists to fine-tune.
 const DEVOTION_WORDS = /devotion|मनन/i;
 const BIBLE_WORDS    = /bible\s*study|बाइबल\s*अध्ययन|बाइबिल\s*अध्ययन/i;
-const isShort    = v => !!v.short || /#shorts?\b/i.test(v.title || '');
+const isShort    = v => !!v.short || /#\w*shorts?\b/i.test(v.title || '');   // #shorts, #ytshorts, #youtubeshorts, #christianshorts…
 const isDevotion = v => DEVOTION_WORDS.test(v.title || '');
 const isBible    = v => BIBLE_WORDS.test(v.title || '');
 const TYPE_FILTERS = { SHORTS: isShort, DEV: isDevotion, BIBLE: isBible };
