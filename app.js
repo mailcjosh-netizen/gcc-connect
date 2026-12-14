@@ -671,10 +671,51 @@ window.addEventListener('beforeinstallprompt', e => {
   if (!store.get('installDismissed')) $('#installBar').hidden = false;
 });
 $('#installBtn').addEventListener('click', async () => {
-  if (deferredPrompt) { deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; }
-  else toast(t('iosInstall'));
-  $('#installBar').hidden = true;
+  if (deferredPrompt) { deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; $('#installBar').hidden = true; }
+  else showInstallGuide();
 });
+
+/* Step-by-step install guide (iPhone can't install from a button — Apple only allows Safari's menu) */
+function showInstallGuide() {
+  const ua = navigator.userAgent;
+  const ios = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const inApp = /FBAN|FBAV|Instagram|WhatsApp|Line\/|; wv\)|GSA\//i.test(ua) || (ios && !/Safari/i.test(ua));
+  const hi = LANG === 'hi';
+  const steps = ios ? (hi ? [
+    'यह लिंक <b>Safari</b> में खोलें। अगर आपने इसे WhatsApp से खोला है, तो <b>⋯</b> या कंपास 🧭 आइकन दबाकर <b>“Open in Safari”</b> चुनें।',
+    'Safari में पता-पट्टी के पास <b>⋯</b> बटन दबाएँ (पुराने iPhone में नीचे <b>Share ⬆︎</b> बटन)।',
+    '<b>Share</b> दबाएँ, नीचे स्क्रॉल करें और <b>“Add to Home Screen”</b> चुनें।',
+    'ऊपर दाईं ओर <b>Add</b> दबाएँ। GCC आइकन आपकी होम स्क्रीन पर आ जाएगा।'
+  ] : [
+    'Open this link in <b>Safari</b>. If you opened it from WhatsApp, tap <b>⋯</b> or the compass 🧭 icon and choose <b>“Open in Safari”</b>.',
+    'In Safari, tap the <b>⋯</b> button next to the address bar (on older iPhones, the <b>Share ⬆︎</b> button at the bottom).',
+    'Tap <b>Share</b>, scroll down and choose <b>“Add to Home Screen”</b> (tap <b>View More</b> if you don’t see it).',
+    'Tap <b>Add</b> at the top right. The GCC icon appears on your Home Screen.'
+  ]) : (hi ? [
+    'यह लिंक <b>Chrome</b> में खोलें। अगर आपने इसे WhatsApp से खोला है, तो <b>⋮</b> दबाकर <b>“Open in Chrome”</b> चुनें।',
+    'ऊपर दाईं ओर <b>⋮</b> मेनू दबाएँ।',
+    '<b>“Add to Home screen”</b> या <b>“Install app”</b> चुनें, फिर <b>Install</b> दबाएँ।'
+  ] : [
+    'Open this link in <b>Chrome</b>. If you opened it from WhatsApp, tap <b>⋮</b> and choose <b>“Open in Chrome”</b>.',
+    'Tap the <b>⋮</b> menu at the top right.',
+    'Choose <b>“Add to Home screen”</b> or <b>“Install app”</b>, then tap <b>Install</b>.'
+  ]);
+  const el = document.createElement('div');
+  el.className = 'sheet-wrap';
+  el.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(t('install'))}">
+    <div class="row"><img src="icons/icon-192.png" alt="" width="44" height="44" style="border-radius:10px"><h2 class="spacer">${t('install')}</h2><button class="icon-btn" data-close aria-label="Close">✕</button></div>
+    ${inApp ? `<p class="small" style="background:var(--gold-soft);padding:8px 12px;border-radius:10px;margin-top:12px">⚠️ ${hi ? 'आप किसी ऐप के अंदर के ब्राउज़र में हैं — पहले चरण 1 करें।' : 'You are in an app’s built-in browser — do step 1 first.'}</p>` : ''}
+    <ol class="steps">${steps.map(s => `<li>${s}</li>`).join('')}</ol>
+    <button class="btn btn-block" id="copyLink">🔗 ${hi ? 'लिंक कॉपी करें' : 'Copy app link'}</button>
+    <button class="btn btn-block btn-ghost" data-close style="margin-top:8px">${hi ? 'ठीक है' : 'OK'}</button></div>`;
+  document.body.appendChild(el);
+  const close = () => el.remove();
+  el.addEventListener('click', e => { if (e.target === el || e.target.hasAttribute('data-close')) close(); });
+  $('#copyLink', el).addEventListener('click', async () => {
+    const url = location.origin + location.pathname;
+    try { await navigator.clipboard.writeText(url); toast(t('copied')); } catch (_) { prompt('Copy this link:', url); }
+  });
+}
 $('#installClose').addEventListener('click', () => { $('#installBar').hidden = true; store.set('installDismissed', true); });
 (() => { // iPhone: no install prompt, so show a hint once
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent), standalone = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
