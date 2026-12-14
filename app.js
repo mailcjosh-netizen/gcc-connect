@@ -1,0 +1,765 @@
+/* ============================================================
+ *  GCC CONNECT — front-end app
+ *  Grace Covenant Church, Shillong
+ *  Plain JavaScript, no build step. Talks to the Apps Script API.
+ * ============================================================ */
+(() => {
+'use strict';
+
+const CFG = window.GCC_CONFIG || {};
+const API = String(CFG.API_URL || '').trim();
+const DEMO = !API;
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+const app = $('#app');
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('gcc.' + k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
+  set(k, v) { try { localStorage.setItem('gcc.' + k, JSON.stringify(v)); } catch (_) {} }
+};
+
+let LANG = store.get('lang', 'en');
+let SETTINGS = store.get('settings', {});
+let timers = [];
+
+/* ============================================================
+ *  TRANSLATIONS (UI labels — content comes from the Sheet)
+ * ============================================================ */
+const T = {
+  en: {
+    home: 'Home', watch: 'Watch', connect: 'Connect', care: 'Pray', give: 'Give',
+    langBtn: 'हिंदी', loading: 'Loading…', retry: 'Try again', seeAll: 'See all', back: 'Back',
+    error: 'Something went wrong. Please try again.', empty: 'Nothing here yet.',
+    offline: 'You are offline — showing saved content.', demo: 'Demo mode — sample content. Add your API URL in config.js.',
+    nextService: 'Next service', liveNow: 'Live now', watchLive: 'Watch live', directions: 'Directions',
+    days: 'days', hrs: 'hrs', min: 'min', todaysWord: "Today's word", devotionals: 'Devotionals',
+    latestSermon: 'Latest sermon', moreSermons: 'More sermons', series: 'Series', sermons: 'Sermons',
+    announcements: 'Announcements', upcoming: 'Upcoming events', events: 'Events',
+    notes: 'Sermon notes', prayer: 'Prayer', groups: 'House groups', resources: 'Resources', newHere: 'New here?',
+    search: 'Search sermons, speakers, scripture…', all: 'All', parts: 'parts',
+    listen: 'Listen', share: 'Share', watchOnYT: 'Watch on YouTube', openPdf: 'Open PDF',
+    showAnswers: 'Show answers', hideAnswers: 'Hide answers', myNotes: 'My notes',
+    myNotesPh: 'Write your own thoughts here — saved on this phone.', inThisSeries: 'In this series', related: 'More to watch',
+    videoDemo: 'The YouTube video plays here.',
+    connectTitle: 'Get connected', connectIntro: 'Bulletin, events, house groups and resources.',
+    bulletin: 'Bulletin', leader: 'Leader', meets: 'Meets', call: 'Call', joinGroup: 'I want to join',
+    connectCard: 'Connect card', connectCardIntro: "We'd love to get to know you. Fill this in and someone from GCC will reach out.",
+    name: 'Your name', phone: 'Phone (WhatsApp)', email: 'Email (optional)', area: 'Locality', message: 'Anything else? (optional)',
+    interests: 'I would like to…', i_new: "I'm new to GCC", i_group: 'Join a house group', i_baptism: 'Learn about baptism',
+    i_serve: 'Serve in a ministry', i_visit: 'Request a pastoral visit', i_follow: 'Follow Jesus / know more',
+    send: 'Send', sending: 'Sending…', thanksConnect: 'Thank you! Someone from GCC will contact you soon.',
+    rsvp: 'Register', rsvpTitle: 'Register for this event', people: 'Number of people', going: 'registered',
+    thanksRsvp: "You're registered. See you there!", full: 'This event is full.', addCal: 'Add to calendar',
+    prayTitle: 'How can we pray for you?', prayIntro: 'Our pastors and prayer team pray over every request.',
+    yourRequest: 'Your prayer request', p_private: 'Pastors only', p_privateD: 'Kept confidential',
+    p_public: 'Prayer wall', p_publicD: 'Shared with first name after review',
+    thanksPrayer: 'Thank you. We are praying with you.', prayerWall: 'Prayer wall', prayerWallIntro: 'Stand with your church family in prayer.',
+    iPrayed: '🙏 I prayed', prayedN: 'prayed', answered: 'Answered',
+    giveTitle: 'Give', giveIntro: 'Your giving supports the ministry and mission of Grace Covenant Church.',
+    fund: 'Fund', amount: 'Amount (₹)', payUpi: 'Pay with UPI app', scanQr: 'Or scan with any UPI app',
+    copy: 'Copy', copied: 'Copied', upiNotSet: 'The church UPI ID has not been set yet.',
+    logGift: 'Need a receipt?', logGiftIntro: 'After paying, share your UPI reference so the treasurer can verify and issue a receipt.',
+    upiRef: 'UPI reference / UTR no.', thanksGift: 'Thank you for your generosity! The treasurer will verify your gift.',
+    install: 'Install the GCC app', installBtn: 'Install', iosInstall: 'Tap Share ⬆︎ then "Add to Home Screen"',
+    shared: 'Link copied', contact: 'Contact us'
+  },
+  hi: {
+    home: 'होम', watch: 'देखें', connect: 'जुड़ें', care: 'प्रार्थना', give: 'भेंट',
+    langBtn: 'English', loading: 'लोड हो रहा है…', retry: 'फिर से प्रयास करें', seeAll: 'सभी देखें', back: 'वापस',
+    error: 'कुछ गड़बड़ हो गई। कृपया फिर से प्रयास करें।', empty: 'अभी यहाँ कुछ नहीं है।',
+    offline: 'आप ऑफ़लाइन हैं — सहेजी गई सामग्री दिखाई जा रही है।', demo: 'डेमो मोड — नमूना सामग्री।',
+    nextService: 'अगली आराधना', liveNow: 'अभी लाइव', watchLive: 'लाइव देखें', directions: 'रास्ता देखें',
+    days: 'दिन', hrs: 'घंटे', min: 'मिनट', todaysWord: 'आज का वचन', devotionals: 'मनन',
+    latestSermon: 'नवीनतम संदेश', moreSermons: 'और संदेश', series: 'श्रृंखला', sermons: 'संदेश',
+    announcements: 'घोषणाएँ', upcoming: 'आगामी कार्यक्रम', events: 'कार्यक्रम',
+    notes: 'संदेश नोट्स', prayer: 'प्रार्थना', groups: 'गृह संगति', resources: 'संसाधन', newHere: 'यहाँ नए हैं?',
+    search: 'संदेश, वक्ता, वचन खोजें…', all: 'सभी', parts: 'भाग',
+    listen: 'सुनें', share: 'साझा करें', watchOnYT: 'YouTube पर देखें', openPdf: 'PDF खोलें',
+    showAnswers: 'उत्तर दिखाएँ', hideAnswers: 'उत्तर छिपाएँ', myNotes: 'मेरे नोट्स',
+    myNotesPh: 'अपने विचार यहाँ लिखें — इसी फ़ोन पर सहेजे जाएँगे।', inThisSeries: 'इस श्रृंखला में', related: 'और देखें',
+    videoDemo: 'YouTube वीडियो यहाँ चलेगा।',
+    connectTitle: 'जुड़िए', connectIntro: 'बुलेटिन, कार्यक्रम, गृह संगति और संसाधन।',
+    bulletin: 'बुलेटिन', leader: 'अगुवा', meets: 'संगति', call: 'कॉल करें', joinGroup: 'मैं जुड़ना चाहता/चाहती हूँ',
+    connectCard: 'संपर्क कार्ड', connectCardIntro: 'हम आपको जानना चाहेंगे। यह भरें, GCC से कोई आपसे संपर्क करेगा।',
+    name: 'आपका नाम', phone: 'फ़ोन (व्हाट्सऐप)', email: 'ईमेल (वैकल्पिक)', area: 'इलाका', message: 'और कुछ? (वैकल्पिक)',
+    interests: 'मैं चाहता/चाहती हूँ…', i_new: 'मैं GCC में नया/नई हूँ', i_group: 'गृह संगति से जुड़ना', i_baptism: 'बपतिस्मा के बारे में जानना',
+    i_serve: 'किसी सेवकाई में सेवा करना', i_visit: 'पास्टर से भेंट का निवेदन', i_follow: 'यीशु के बारे में और जानना',
+    send: 'भेजें', sending: 'भेजा जा रहा है…', thanksConnect: 'धन्यवाद! GCC से कोई जल्द ही आपसे संपर्क करेगा।',
+    rsvp: 'पंजीकरण करें', rsvpTitle: 'इस कार्यक्रम के लिए पंजीकरण', people: 'लोगों की संख्या', going: 'पंजीकृत',
+    thanksRsvp: 'आपका पंजीकरण हो गया। वहाँ मिलते हैं!', full: 'यह कार्यक्रम भर चुका है।', addCal: 'कैलेंडर में जोड़ें',
+    prayTitle: 'हम आपके लिए किस बात के लिए प्रार्थना करें?', prayIntro: 'हमारे पास्टर और प्रार्थना दल हर निवेदन के लिए प्रार्थना करते हैं।',
+    yourRequest: 'आपका प्रार्थना निवेदन', p_private: 'केवल पास्टर', p_privateD: 'गोपनीय रखा जाएगा',
+    p_public: 'प्रार्थना दीवार', p_publicD: 'समीक्षा के बाद पहले नाम के साथ',
+    thanksPrayer: 'धन्यवाद। हम आपके साथ प्रार्थना कर रहे हैं।', prayerWall: 'प्रार्थना दीवार', prayerWallIntro: 'प्रार्थना में अपने कलीसियाई परिवार के साथ खड़े हों।',
+    iPrayed: '🙏 मैंने प्रार्थना की', prayedN: 'ने प्रार्थना की', answered: 'उत्तर मिला',
+    giveTitle: 'भेंट', giveIntro: 'आपकी भेंट ग्रेस कोवेनेंट चर्च की सेवकाई और मिशन को आगे बढ़ाती है।',
+    fund: 'निधि', amount: 'राशि (₹)', payUpi: 'UPI ऐप से भेंट दें', scanQr: 'या किसी भी UPI ऐप से स्कैन करें',
+    copy: 'कॉपी', copied: 'कॉपी हो गया', upiNotSet: 'चर्च का UPI ID अभी सेट नहीं किया गया है।',
+    logGift: 'रसीद चाहिए?', logGiftIntro: 'भुगतान के बाद अपना UPI संदर्भ नंबर भेजें ताकि कोषाध्यक्ष जाँच कर रसीद दे सकें।',
+    upiRef: 'UPI संदर्भ / UTR नंबर', thanksGift: 'आपकी उदारता के लिए धन्यवाद! कोषाध्यक्ष आपकी भेंट की पुष्टि करेंगे।',
+    install: 'GCC ऐप इंस्टॉल करें', installBtn: 'इंस्टॉल', iosInstall: 'Share ⬆︎ दबाएँ, फिर "Add to Home Screen"',
+    shared: 'लिंक कॉपी हो गया', contact: 'संपर्क करें'
+  }
+};
+const t = k => (T[LANG] && T[LANG][k]) || T.en[k] || k;
+
+/* ============================================================
+ *  HELPERS
+ * ============================================================ */
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const locale = () => (LANG === 'hi' ? 'hi-IN' : 'en-IN');
+const toDate = v => { if (!v) return null; const d = new Date(String(v).length <= 10 ? v + 'T00:00:00' : v); return isNaN(d) ? null : d; };
+const fmtDate = (v, o = { day: 'numeric', month: 'short', year: 'numeric' }) => { const d = toDate(v); return d ? d.toLocaleDateString(locale(), o) : ''; };
+const fmtTime = v => { const d = toDate(v); return d ? d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }) : ''; };
+const safeUrl = u => /^(https?:|#\/|mailto:|tel:)/i.test(String(u || '').trim()) ? String(u).trim() : '';
+const langBadge = l => { const L = String(l || '').toUpperCase(); return L && L !== 'BOTH' && L !== 'EN' ? `<span class="badge">${esc(L === 'HI' ? 'हिंदी' : L === 'KH' ? 'Khasi' : L)}</span>` : ''; };
+const S = k => (LANG === 'hi' && SETTINGS[k + 'Hi']) || SETTINGS[k] || '';
+const deviceId = (() => { let id = store.get('device'); if (!id) { id = Math.random().toString(36).slice(2, 12); store.set('device', id); } return id; })();
+
+function toast(msg) {
+  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('show'), 2600);
+}
+function setOffline(on) { const el = $('#offline'); el.hidden = !on; if (on) el.textContent = t('offline'); }
+
+/* ============================================================
+ *  API
+ * ============================================================ */
+async function api(action, params = {}) {
+  const qs = new URLSearchParams(Object.assign({ action, lang: LANG }, params)).toString();
+  if (DEMO) { await sleep(150); return demoApi(action, params); }
+  const key = 'api.' + qs;
+  try {
+    const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 20000);
+    const res = await fetch(API + '?' + qs, { signal: ctrl.signal });
+    clearTimeout(tm);
+    const j = await res.json();
+    if (!j.ok) throw new Error(j.error || 'API error');
+    store.set(key, j.data); setOffline(false);
+    return j.data;
+  } catch (e) {
+    const cached = store.get(key);
+    if (cached) { setOffline(true); return cached; }
+    throw e;
+  }
+}
+
+async function post(action, body) {
+  if (DEMO) { await sleep(600); return { ok: true, demo: true, prayed: 1 }; }
+  const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ action }, body)) });
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error || t('error'));
+  return j;
+}
+
+/* ============================================================
+ *  SHARED UI PIECES
+ * ============================================================ */
+function thumbHtml(s, opts = {}) {
+  const img = s.thumb ? `<img src="${esc(s.thumb)}" alt="" loading="lazy">` : `<div class="ph">${esc(s.title)}</div>`;
+  return `<div class="thumb" ${opts.player ? `data-vid="${esc(s.youtube ? s.id : '')}"` : ''}>${img}${opts.player ? '<button class="play" aria-label="Play"></button>' : ''}</div>`;
+}
+function sermonMeta(s) { return [fmtDate(s.date), s.speaker, s.scripture].filter(Boolean).map(esc).join(' · '); }
+function sermonRow(s) {
+  return `<a class="list-item" href="#/sermon/${encodeURIComponent(s.id)}">${thumbHtml(s)}<div><h3>${esc(s.title)}</h3><div class="meta">${sermonMeta(s)} ${langBadge(s.language)}</div></div></a>`;
+}
+function seriesTile(x) {
+  const bg = x.image ? `style="--img:url('${esc(x.image)}')"` : '';
+  return `<a class="series-tile" href="#/series/${encodeURIComponent(x.id)}" ${bg}><h3>${esc(x.title)}</h3><small>${esc(x.subtitle || '')}${x.count ? ' · ' + x.count + ' ' + t('parts') : ''}</small></a>`;
+}
+function eventRow(e) {
+  const d = toDate(e.start);
+  return `<a class="card event card-link" href="#/event/${encodeURIComponent(e.id)}">
+    <div class="datebox"><b>${d ? d.getDate() : ''}</b><span>${d ? d.toLocaleDateString('en-IN', { month: 'short' }) : ''}</span></div>
+    <div><h3>${esc(e.title)} ${langBadge(e.language)}</h3><div class="meta">${esc(fmtDate(e.start, { weekday: 'short', day: 'numeric', month: 'short' }))} · ${esc(fmtTime(e.start))}${e.location ? ' · ' + esc(e.location) : ''}</div></div></a>`;
+}
+function bulletinCard(b) {
+  const link = safeUrl(b.link);
+  return `<div class="card bulletin ${b.pinned ? 'pinned' : ''}"><div class="row"><h3>${b.pinned ? '📌 ' : ''}${esc(b.title)}</h3></div>
+    <p class="small">${esc(b.body)}</p>${link ? `<a class="btn btn-sm btn-ghost" href="${esc(link)}" ${link.startsWith('#') ? '' : 'target="_blank" rel="noopener"'}>${esc(b.linkLabel || 'Open')}</a>` : ''}</div>`;
+}
+function sectionHead(title, href) { return `<div class="section"><h2>${esc(title)}</h2>${href ? `<a href="${href}">${t('seeAll')} →</a>` : ''}</div>`; }
+function backLink(href) { return `<a class="back" href="${href || 'javascript:history.back()'}">← ${t('back')}</a>`; }
+function skeleton() { return `<div class="skel" style="height:170px"></div><div class="skel" style="height:90px;margin-top:14px"></div><div class="skel" style="height:90px;margin-top:14px"></div>`; }
+function errorView() { return `<div class="empty"><p>${t('error')}</p><button class="btn" onclick="location.reload()">${t('retry')}</button></div>`; }
+const emptyView = () => `<div class="empty">${t('empty')}</div>`;
+
+/* Lite YouTube: load the iframe only when tapped (saves mobile data) */
+function wirePlayers(root = app) {
+  $$('.thumb[data-vid] .play', root).forEach(btn => btn.addEventListener('click', () => {
+    const box = btn.parentElement, id = box.dataset.vid;
+    if (!id) { toast(t('videoDemo')); return; }
+    box.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen title="Sermon video"></iframe>`;
+  }));
+}
+
+/* Next service countdown / live state */
+function nextService() {
+  const day = Number(SETTINGS.serviceDay || 0);
+  const tm = String(SETTINGS.serviceTime || '11:00').match(/(\d{1,2}):(\d{2})/) || [0, 11, 0];  // accepts "11:00" or "1899-12-30T11:00:00"
+  const hh = Number(tm[1]), mm = Number(tm[2]);
+  const now = new Date(), d = new Date(now);
+  d.setHours(hh || 0, mm || 0, 0, 0);
+  let add = (day - now.getDay() + 7) % 7;
+  if (add === 0 && now - d > 2 * 3600e3) add = 7;   // service over (2h window) → next week
+  d.setDate(d.getDate() + add);
+  return { at: d, live: now >= d && now - d <= 2 * 3600e3 };
+}
+function serviceCardHtml() {
+  const label = S('serviceLabel') || 'Sunday Worship';
+  const handle = String(SETTINGS.youtubeHandle || '@gracecovenantchurchshillong').replace(/^@?/, '@');
+  const liveUrl = `https://www.youtube.com/${handle}/live`;
+  return `<section class="hero" id="serviceCard">
+    <div class="eyebrow">${esc(S('tagline') || 'Welcome home')}</div>
+    <h1>${esc(label)}</h1>
+    <div id="svcBody"></div>
+    <div class="row wrap">
+      <a class="btn btn-gold" href="${liveUrl}" target="_blank" rel="noopener">▶ ${t('watchLive')}</a>
+      ${safeUrl(SETTINGS.mapUrl) ? `<a class="btn btn-ghost" href="${esc(SETTINGS.mapUrl)}" target="_blank" rel="noopener">📍 ${t('directions')}</a>` : ''}
+    </div></section>`;
+}
+function tickService() {
+  const el = $('#svcBody'); if (!el) return;
+  const { at, live } = nextService();
+  if (live) { el.innerHTML = `<p style="margin:2px 0 14px;font-weight:700"><span class="live-dot"></span>${t('liveNow')}</p>`; return; }
+  const ms = at - new Date(), d = Math.floor(ms / 864e5), h = Math.floor(ms / 36e5) % 24, m = Math.floor(ms / 6e4) % 60;
+  el.innerHTML = `<div class="small" style="opacity:.85">${t('nextService')} · ${esc(at.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'short' }))}, ${esc(at.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }))}</div>
+    <div class="countdown"><div><b>${d}</b><span>${t('days')}</span></div><div><b>${h}</b><span>${t('hrs')}</span></div><div><b>${m}</b><span>${t('min')}</span></div></div>`;
+}
+
+async function shareThis(title) {
+  const url = location.href;
+  try {
+    if (navigator.share) await navigator.share({ title, url });
+    else { await navigator.clipboard.writeText(url); toast(t('shared')); }
+  } catch (_) {}
+}
+
+/* Forms: prefill name/phone, send, show success */
+function prefill(form) {
+  const me = store.get('me', {});
+  ['name', 'phone', 'email', 'area'].forEach(k => { if (form.elements[k] && me[k]) form.elements[k].value = me[k]; });
+}
+function wireForm(form, action, okMsg, extra) {
+  prefill(form);
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const btn = $('button[type=submit]', form), label = btn.textContent;
+    const fd = new FormData(form), body = {};
+    fd.forEach((v, k) => { if (body[k] !== undefined) body[k] = [].concat(body[k], v); else body[k] = v; });
+    if (form.querySelector('[name=interests]')) body.interests = fd.getAll('interests');
+    Object.assign(body, extra || {});
+    btn.disabled = true; btn.textContent = t('sending');
+    try {
+      await post(action, body);
+      const me = store.get('me', {});
+      ['name', 'phone', 'email', 'area'].forEach(k => { if (body[k]) me[k] = body[k]; });
+      store.set('me', me);
+      form.outerHTML = `<div class="card success"><div class="big">✓</div><p><strong>${esc(okMsg)}</strong></p>${DEMO ? `<p class="small muted">${t('demo')}</p>` : ''}</div>`;
+    } catch (e) {
+      toast(e.message || t('error')); btn.disabled = false; btn.textContent = label;
+    }
+  });
+}
+const hp = '<div class="hp" aria-hidden="true"><input name="website" tabindex="-1" autocomplete="off"></div>';
+const field = (name, label, type = 'text', req = false, extra = '') =>
+  `<div class="field"><label class="lbl" for="f_${name}">${esc(label)}</label><input class="input" id="f_${name}" name="${name}" type="${type}" ${req ? 'required' : ''} ${extra}></div>`;
+
+/* ============================================================
+ *  PAGES
+ * ============================================================ */
+async function pageHome() {
+  const d = await api('home');
+  applySettings(d.settings);
+  const dev = d.devotional;
+  app.innerHTML = `
+    ${serviceCardHtml()}
+    ${dev ? `<div class="section"><h2>${t('todaysWord')}</h2><a href="#/devotionals">${t('devotionals')} →</a></div>
+      <div class="card verse-card"><div class="eyebrow">${esc(dev.theme || '')}</div><h3>${esc(dev.title)}</h3>
+      ${dev.verse ? `<p class="verse">“${esc(dev.verse)}”</p><div class="ref">${esc(dev.verseRef)}</div>` : ''}
+      <p class="small muted" style="margin-top:8px">${esc(dev.body)}</p></div>` : ''}
+
+    <div class="section" style="margin-top:18px"><div class="quick" style="width:100%">
+      <a href="#/watch"><span class="ico">🎬</span>${t('sermons')}</a>
+      <a href="${d.latest && d.latest.notesId ? '#/sermon/' + encodeURIComponent(d.latest.id) + '?notes' : '#/watch'}"><span class="ico">📝</span>${t('notes')}</a>
+      <a href="#/care"><span class="ico">🙏</span>${t('prayer')}</a>
+      <a href="#/groups"><span class="ico">🏠</span>${t('groups')}</a>
+      <a href="#/events"><span class="ico">📅</span>${t('events')}</a>
+      <a href="#/resources"><span class="ico">📚</span>${t('resources')}</a>
+    </div></div>
+
+    ${d.latest ? `${sectionHead(t('latestSermon'), '#/watch')}
+      <a class="card card-link sermon-big" href="#/sermon/${encodeURIComponent(d.latest.id)}">${thumbHtml(d.latest)}
+      <h2>${esc(d.latest.title)}</h2><div class="meta">${sermonMeta(d.latest)} ${langBadge(d.latest.language)}</div></a>` : ''}
+
+    ${d.series && d.series.length ? `${sectionHead(t('series'), '#/watch')}<div class="hscroll">${d.series.map(seriesTile).join('')}</div>` : ''}
+
+    ${d.bulletin && d.bulletin.length ? `${sectionHead(t('announcements'), '#/bulletin')}<div class="stack">${d.bulletin.slice(0, 3).map(bulletinCard).join('')}</div>` : ''}
+
+    ${d.events && d.events.length ? `${sectionHead(t('upcoming'), '#/events')}<div class="stack">${d.events.map(eventRow).join('')}</div>` : ''}
+
+    ${d.sermons && d.sermons.length ? `${sectionHead(t('moreSermons'), '#/watch')}<div class="card tight">${d.sermons.slice(0, 4).map(sermonRow).join('')}</div>` : ''}
+
+    <div class="card" style="margin-top:22px"><div class="newhere row"><div class="spacer"><h3>${t('newHere')}</h3><p class="small muted">${t('connectCardIntro')}</p></div></div>
+      <a class="btn btn-block" href="#/newhere">${t('connectCard')} →</a></div>
+    ${contactFooter()}`;
+  tickService(); timers.push(setInterval(tickService, 30000));
+}
+
+function contactFooter() {
+  const bits = [];
+  if (SETTINGS.address) bits.push(`📍 ${esc(SETTINGS.address)}`);
+  if (SETTINGS.phone) bits.push(`<a href="tel:${esc(SETTINGS.phone)}">📞 ${esc(SETTINGS.phone)}</a>`);
+  if (SETTINGS.whatsapp) bits.push(`<a href="https://wa.me/${esc(String(SETTINGS.whatsapp).replace(/\D/g, ''))}" target="_blank" rel="noopener">💬 WhatsApp</a>`);
+  if (SETTINGS.email) bits.push(`<a href="mailto:${esc(SETTINGS.email)}">✉️ ${esc(SETTINGS.email)}</a>`);
+  return bits.length ? `<p class="center small muted" style="margin-top:26px">${bits.join(' &nbsp;·&nbsp; ')}</p>` : '';
+}
+
+async function pageWatch() {
+  const d = await api('sermons');
+  const all = d.sermons || [], series = d.series || [];
+  let q = '', sel = 'all';
+  app.innerHTML = `<h1>${t('sermons')}</h1>
+    ${series.length ? `<div class="section" style="margin-top:12px"><h2>${t('series')}</h2></div><div class="hscroll">${series.map(seriesTile).join('')}</div>` : ''}
+    <div style="margin-top:18px"><input class="search" id="q" type="search" placeholder="${esc(t('search'))}" aria-label="${esc(t('search'))}">
+    <div class="chips" id="langChips">
+      <button class="chip on" data-l="all">${t('all')}</button><button class="chip" data-l="EN">English</button><button class="chip" data-l="HI">हिंदी</button><button class="chip" data-l="KH">Khasi</button>
+    </div></div>
+    <div class="card tight" id="list"></div>`;
+  const draw = () => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const out = all.filter(s => {
+      const L = String(s.language || '').toUpperCase();
+      if (sel !== 'all' && L && L !== 'BOTH' && L !== sel) return false;
+      const hay = [s.title, s.speaker, s.series, s.scripture, s.summary].join(' ').toLowerCase();
+      return words.every(w => hay.includes(w));
+    });
+    $('#list').innerHTML = out.length ? out.slice(0, 120).map(sermonRow).join('') : emptyView();
+  };
+  $('#q').addEventListener('input', e => { q = e.target.value; draw(); });
+  $$('#langChips .chip').forEach(c => c.addEventListener('click', () => {
+    $$('#langChips .chip').forEach(x => x.classList.remove('on')); c.classList.add('on'); sel = c.dataset.l; draw();
+  }));
+  draw();
+}
+
+async function pageSermon(id, query) {
+  const d = await api('sermon', { id });
+  const s = d.sermon;
+  app.innerHTML = `${backLink('#/watch')}
+    ${thumbHtml(s, { player: true })}
+    <div style="margin-top:12px">${langBadge(s.language)} ${d.series ? `<a class="badge" href="#/series/${encodeURIComponent(d.series.id)}">${esc(d.series.title)}</a>` : ''}</div>
+    <h1 style="margin-top:6px;font-size:1.45rem">${esc(s.title)}</h1>
+    <div class="meta">${sermonMeta(s)}</div>
+    <div class="row wrap" style="margin-top:12px">
+      <button class="btn btn-sm btn-ghost" id="shareBtn">↗ ${t('share')}</button>
+      ${s.youtube ? `<a class="btn btn-sm btn-ghost" href="https://youtu.be/${encodeURIComponent(s.id)}" target="_blank" rel="noopener">${t('watchOnYT')}</a>` : ''}
+    </div>
+    ${s.audio && safeUrl(s.audio) ? `<audio controls preload="none" src="${esc(s.audio)}"></audio>` : ''}
+    ${s.summary ? `<p class="small muted" style="margin-top:12px;white-space:pre-line">${esc(s.summary)}</p>` : ''}
+    ${d.notes ? notesHtml(d.notes) : ''}
+    ${d.related && d.related.length ? `${sectionHead(d.series ? t('inThisSeries') : t('related'))}<div class="card tight">${d.related.map(sermonRow).join('')}</div>` : ''}`;
+  wirePlayers();
+  $('#shareBtn').addEventListener('click', () => shareThis(s.title));
+  if (d.notes) wireNotes(d.notes);
+  if (query === 'notes' && $('#notes')) $('#notes').scrollIntoView({ behavior: 'smooth' });
+}
+
+/* Notes outline syntax (typed in the Notes sheet):
+ *   # Heading       - bullet       > quote / reflection       [[answer]] = fill-in blank   */
+function notesHtml(n) {
+  let blank = 0, inList = false;
+  const lines = String(n.outline || '').split(/\r?\n/);
+  const inline = s => esc(s).replace(/\[\[(.+?)\]\]/g, (_, a) => `<input class="blank" data-i="${blank++}" data-a="${esc(a)}" size="${Math.max(6, a.length + 1)}" autocomplete="off" aria-label="blank">`);
+  let html = '';
+  lines.forEach(raw => {
+    const l = raw.trim();
+    if (!l) return;
+    if (l.startsWith('- ')) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${inline(l.slice(2))}</li>`; return; }
+    if (inList) { html += '</ul>'; inList = false; }
+    if (l.startsWith('# ')) html += `<h3>${inline(l.slice(2))}</h3>`;
+    else if (l.startsWith('> ')) html += `<blockquote>${inline(l.slice(2))}</blockquote>`;
+    else html += `<p>${inline(l)}</p>`;
+  });
+  if (inList) html += '</ul>';
+  return `<div class="section" id="notes"><h2>📝 ${t('notes')}</h2>${blank ? `<button class="btn btn-sm btn-ghost" id="revealBtn">${t('showAnswers')}</button>` : ''}</div>
+    <div class="card notes">${n.scripture ? `<div class="ref">${esc(n.scripture)}</div>` : ''}${html}
+      <label class="lbl" style="margin-top:16px" for="pad">${t('myNotes')}</label>
+      <textarea class="notes-pad" id="pad" placeholder="${esc(t('myNotesPh'))}"></textarea>
+      ${safeUrl(n.pdf) ? `<a class="btn btn-sm btn-ghost" style="margin-top:10px" href="${esc(n.pdf)}" target="_blank" rel="noopener">📄 ${t('openPdf')}</a>` : ''}
+    </div>`;
+}
+function wireNotes(n) {
+  const key = 'notes.' + n.id, saved = store.get(key, { b: {}, pad: '' });
+  const check = inp => inp.classList.toggle('right', inp.value.trim().toLowerCase() === inp.dataset.a.toLowerCase());
+  $$('.blank').forEach(inp => {
+    inp.value = saved.b[inp.dataset.i] || ''; check(inp);
+    inp.addEventListener('input', () => { saved.b[inp.dataset.i] = inp.value; store.set(key, saved); check(inp); });
+  });
+  const pad = $('#pad'); pad.value = saved.pad || '';
+  pad.addEventListener('input', () => { saved.pad = pad.value; store.set(key, saved); });
+  const rb = $('#revealBtn');
+  if (rb) {
+    let shown = false, backup = {};
+    rb.addEventListener('click', () => {
+      shown = !shown;
+      $$('.blank').forEach(inp => {
+        if (shown) { backup[inp.dataset.i] = inp.value; inp.value = inp.dataset.a; }
+        else inp.value = backup[inp.dataset.i] || '';
+        check(inp);
+      });
+      rb.textContent = shown ? t('hideAnswers') : t('showAnswers');
+    });
+  }
+}
+
+async function pageSeries(id) {
+  const d = await api('series', { id });
+  const x = d.series;
+  app.innerHTML = `${backLink('#/watch')}
+    <div class="series-tile" style="aspect-ratio:16/8;${x.image ? `--img:url('${esc(x.image)}')` : ''}"><div class="eyebrow" style="color:var(--gold)">${t('series')}</div><h1 style="color:#fff">${esc(x.title)}</h1><small>${esc(x.subtitle || '')}</small></div>
+    ${x.description ? `<p style="margin-top:14px">${esc(x.description)}</p>` : ''}
+    <div class="card tight" style="margin-top:14px">${d.sermons.length ? d.sermons.map(sermonRow).join('') : emptyView()}</div>`;
+}
+
+async function pageDevotionals() {
+  const d = await api('devotionals');
+  app.innerHTML = `${backLink('#/home')}<h1>${t('devotionals')}</h1><div class="stack" style="margin-top:14px">
+    ${(d.devotionals || []).map(v => `<div class="card verse-card"><div class="eyebrow">${esc(fmtDate(v.date, { weekday: 'long', day: 'numeric', month: 'short' }))}${v.theme ? ' · ' + esc(v.theme) : ''}</div>
+      <h3>${esc(v.title)}</h3>${v.verse ? `<p class="verse">“${esc(v.verse)}”</p><div class="ref">${esc(v.verseRef)}</div>` : ''}
+      <p class="small" style="margin-top:8px">${esc(v.body)}</p>${safeUrl(v.video) ? `<a class="btn btn-sm btn-ghost" href="${esc(v.video)}" target="_blank" rel="noopener">▶ Video</a>` : ''}</div>`).join('') || emptyView()}</div>`;
+}
+
+async function pageConnect() {
+  const d = await api('home');
+  app.innerHTML = `<h1>${t('connectTitle')}</h1><p class="muted">${t('connectIntro')}</p>
+    <div class="quick" style="margin-top:14px">
+      <a href="#/bulletin"><span class="ico">📰</span>${t('bulletin')}</a>
+      <a href="#/events"><span class="ico">📅</span>${t('events')}</a>
+      <a href="#/groups"><span class="ico">🏠</span>${t('groups')}</a>
+      <a href="#/resources"><span class="ico">📚</span>${t('resources')}</a>
+      <a href="#/newhere"><span class="ico">👋</span>${t('newHere')}</a>
+      <a href="#/devotionals"><span class="ico">📖</span>${t('devotionals')}</a>
+    </div>
+    ${d.bulletin && d.bulletin.length ? `${sectionHead(t('announcements'), '#/bulletin')}<div class="stack">${d.bulletin.map(bulletinCard).join('')}</div>` : ''}
+    ${d.events && d.events.length ? `${sectionHead(t('upcoming'), '#/events')}<div class="stack">${d.events.map(eventRow).join('')}</div>` : ''}
+    ${contactFooter()}`;
+}
+
+async function pageBulletin() {
+  const d = await api('bulletin');
+  app.innerHTML = `${backLink('#/connect')}<h1>${t('bulletin')}</h1><div class="stack" style="margin-top:14px">${(d.bulletin || []).map(bulletinCard).join('') || emptyView()}</div>`;
+}
+
+async function pageEvents() {
+  const d = await api('events');
+  app.innerHTML = `${backLink('#/connect')}<h1>${t('events')}</h1><div class="stack" style="margin-top:14px">${(d.events || []).map(eventRow).join('') || emptyView()}</div>`;
+}
+
+async function pageEvent(id) {
+  const d = await api('events');
+  const e = (d.events || []).find(x => x.id === id);
+  if (!e) { app.innerHTML = backLink('#/events') + emptyView(); return; }
+  const full = e.capacity && e.going >= e.capacity;
+  const gcal = (() => {
+    const f = v => { const x = toDate(v); return x ? x.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '') : ''; };
+    const p = new URLSearchParams({ action: 'TEMPLATE', text: e.title, dates: f(e.start) + '/' + f(e.end || e.start), details: e.description || '', location: e.location || '' });
+    return 'https://calendar.google.com/calendar/render?' + p.toString();
+  })();
+  app.innerHTML = `${backLink('#/events')}
+    ${e.image ? `<img src="${esc(e.image)}" alt="" style="border-radius:14px;margin-bottom:12px">` : ''}
+    <h1>${esc(e.title)}</h1>
+    <p class="muted" style="margin-top:6px">📅 ${esc(fmtDate(e.start, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${esc(fmtTime(e.start))}${e.end ? '–' + esc(fmtTime(e.end)) : ''}<br>${e.location ? '📍 ' + esc(e.location) : ''}</p>
+    <p style="white-space:pre-line">${esc(e.description || '')}</p>
+    <div class="row wrap"><a class="btn btn-sm btn-ghost" href="${gcal}" target="_blank" rel="noopener">＋ ${t('addCal')}</a><button class="btn btn-sm btn-ghost" id="shareBtn">↗ ${t('share')}</button></div>
+    ${e.rsvpOpen ? (full ? `<div class="card" style="margin-top:16px">${t('full')}</div>` : `
+      <form class="card" id="rsvpForm" style="margin-top:16px"><h2 style="margin-bottom:10px">${t('rsvpTitle')}</h2>${hp}
+        ${field('name', t('name'), 'text', true, 'autocomplete="name"')}
+        ${field('phone', t('phone'), 'tel', true, 'autocomplete="tel" inputmode="tel"')}
+        ${field('count', t('people'), 'number', true, 'min="1" max="20" value="1"')}
+        <button class="btn btn-block" type="submit">${t('rsvp')}</button>
+        ${e.going ? `<p class="small muted center" style="margin-top:8px">${e.going} ${t('going')}</p>` : ''}
+      </form>`) : ''}`;
+  $('#shareBtn').addEventListener('click', () => shareThis(e.title));
+  if ($('#rsvpForm')) wireForm($('#rsvpForm'), 'rsvp', t('thanksRsvp'), { eventId: e.id });
+}
+
+async function pageGroups() {
+  const d = await api('groups');
+  app.innerHTML = `${backLink('#/connect')}<h1>${t('groups')}</h1><div class="stack" style="margin-top:14px">
+    ${(d.groups || []).map(g => `<div class="card"><div class="row"><h3 class="spacer">🏠 ${esc(g.name)}</h3>${langBadge(g.language)}</div>
+      <p class="small muted">${g.leader ? `${t('leader')}: ${esc(g.leader)}<br>` : ''}${g.area ? '📍 ' + esc(g.area) + '<br>' : ''}${g.day ? `${t('meets')}: ${esc(g.day)}${g.time ? ', ' + esc(g.time) : ''}` : ''}</p>
+      <div class="row wrap">${g.phone ? `<a class="btn btn-sm btn-ghost" href="tel:${esc(g.phone)}">📞 ${t('call')}</a>` : ''}<a class="btn btn-sm" href="#/newhere?group=${encodeURIComponent(g.name)}">${t('joinGroup')}</a></div></div>`).join('') || emptyView()}</div>`;
+}
+
+async function pageResources() {
+  const d = await api('resources');
+  const list = d.resources || [];
+  const topics = [...new Set(list.map(r => r.topic).filter(Boolean))];
+  app.innerHTML = `${backLink('#/connect')}<h1>${t('resources')}</h1>
+    ${topics.length > 1 ? `<div class="chips" id="topics" style="margin-top:12px"><button class="chip on" data-t="">${t('all')}</button>${topics.map(x => `<button class="chip" data-t="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
+    <div class="stack" id="rlist" style="margin-top:12px"></div>`;
+  const draw = topic => {
+    const out = list.filter(r => !topic || r.topic === topic);
+    $('#rlist').innerHTML = out.map(r => `<a class="card card-link row" href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">
+      <div class="quick" style="display:block"><span class="ico" style="width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--gold-soft)">${/pdf|book/i.test(r.type) ? '📘' : /video/i.test(r.type) ? '🎬' : /audio/i.test(r.type) ? '🎧' : '📄'}</span></div>
+      <div class="spacer"><h3>${esc(r.title)} ${langBadge(r.language)}</h3><p class="small muted">${esc(r.description || r.type || '')}</p></div><span class="muted">↗</span></a>`).join('') || emptyView();
+  };
+  $$('#topics .chip').forEach(c => c.addEventListener('click', () => { $$('#topics .chip').forEach(x => x.classList.remove('on')); c.classList.add('on'); draw(c.dataset.t); }));
+  draw('');
+}
+
+function pageNewHere(query) {
+  const group = new URLSearchParams(query || '').get('group');
+  const opts = ['i_new', 'i_group', 'i_follow', 'i_baptism', 'i_serve', 'i_visit'];
+  app.innerHTML = `${backLink()}<h1>${t('newHere')}</h1><p class="muted">${t('connectCardIntro')}</p>
+    <form class="card" id="ccForm" style="margin-top:14px">${hp}
+      ${field('name', t('name'), 'text', true, 'autocomplete="name"')}
+      ${field('phone', t('phone'), 'tel', true, 'autocomplete="tel" inputmode="tel"')}
+      ${field('email', t('email'), 'email', false, 'autocomplete="email"')}
+      ${field('area', t('area'), 'text', false)}
+      <div class="field"><span class="lbl">${t('interests')}</span>
+        ${opts.map(o => `<label class="check"><input type="checkbox" name="interests" value="${esc(T.en[o])}" ${(o === 'i_group' && group) ? 'checked' : ''}> ${t(o)}</label>`).join('')}</div>
+      <div class="field"><label class="lbl" for="f_msg">${t('message')}</label><textarea class="input" id="f_msg" name="message">${group ? esc(group) : ''}</textarea></div>
+      <button class="btn btn-block" type="submit">${t('send')}</button>
+    </form>`;
+  wireForm($('#ccForm'), 'connect', t('thanksConnect'));
+}
+
+async function pageCare() {
+  app.innerHTML = `<h1>${t('prayTitle')}</h1><p class="muted">${t('prayIntro')}</p>
+    <form class="card" id="prForm" style="margin-top:14px">${hp}
+      <div class="field"><label class="lbl" for="f_req">${t('yourRequest')}</label><textarea class="input" id="f_req" name="request" required minlength="5" maxlength="1500"></textarea></div>
+      <div class="field seg">
+        <label><input type="radio" name="privacy" value="private" checked><span><strong>${t('p_private')}</strong><br><span class="small muted">${t('p_privateD')}</span></span></label>
+        <label><input type="radio" name="privacy" value="public"><span><strong>${t('p_public')}</strong><br><span class="small muted">${t('p_publicD')}</span></span></label>
+      </div>
+      ${field('name', t('name'), 'text', false, 'autocomplete="name"')}
+      ${field('phone', t('phone'), 'tel', false, 'autocomplete="tel" inputmode="tel"')}
+      <button class="btn btn-block" type="submit">🙏 ${t('send')}</button>
+    </form>
+    <div id="wall"></div>`;
+  wireForm($('#prForm'), 'prayer', t('thanksPrayer'));
+  if (SETTINGS.prayerWallEnabled === false) return;
+  try {
+    const d = await api('prayerwall');
+    const list = d.prayers || [];
+    if (!list.length) return;
+    const done = store.get('prayed', {});
+    $('#wall').innerHTML = `<div class="section"><h2>${t('prayerWall')}</h2></div><p class="small muted" style="margin-top:-4px">${t('prayerWallIntro')}</p>
+      <div class="stack">${list.map(p => `<div class="card prayer"><div class="row"><strong class="spacer">${esc(p.name)}</strong>${p.answered ? `<span class="badge">✓ ${t('answered')}</span>` : ''}<span class="small muted">${esc(fmtDate(p.date, { day: 'numeric', month: 'short' }))}</span></div>
+        <p class="small">${esc(p.request)}</p>
+        <div class="row"><button class="prayed-btn ${done[p.id] ? 'done' : ''}" data-id="${esc(p.id)}">${t('iPrayed')}</button><span class="small muted" data-count="${esc(p.id)}">${p.prayed ? p.prayed + ' ' + t('prayedN') : ''}</span></div></div>`).join('')}</div>`;
+    $$('.prayed-btn').forEach(b => b.addEventListener('click', async () => {
+      if (b.classList.contains('done')) return;
+      b.classList.add('done'); done[b.dataset.id] = 1; store.set('prayed', done);
+      try {
+        const r = await post('prayed', { id: b.dataset.id, device: deviceId });
+        const c = $(`[data-count="${CSS.escape(b.dataset.id)}"]`); if (c && r.prayed) c.textContent = r.prayed + ' ' + t('prayedN');
+      } catch (_) {}
+    }));
+  } catch (_) {}
+}
+
+async function pageGive() {
+  if (!SETTINGS.upiId && !DEMO) { try { applySettings((await api('settings')).settings); } catch (_) {} }
+  const funds = String(SETTINGS.funds || 'Tithe,Offering,Missions').split(',').map(s => s.trim()).filter(Boolean);
+  const upi = String(SETTINGS.upiId || '').trim();
+  let fund = funds[0], amount = '';
+  app.innerHTML = `<h1>${t('giveTitle')}</h1><p class="muted">${t('giveIntro')}</p>
+    <div class="card" style="margin-top:14px">
+      <span class="lbl">${t('fund')}</span><div class="chips" id="funds">${funds.map((f, i) => `<button class="chip ${i ? '' : 'on'}" data-f="${esc(f)}">${esc(f)}</button>`).join('')}</div>
+      <label class="lbl" for="amt" style="margin-top:10px">${t('amount')}</label>
+      <div class="amounts" id="quickAmt">${[500, 1000, 2000, 5000].map(a => `<button data-a="${a}">₹${a.toLocaleString('en-IN')}</button>`).join('')}</div>
+      <input class="input" id="amt" type="number" inputmode="numeric" min="1" placeholder="₹">
+      ${upi ? `<a class="btn btn-gold btn-block" id="payBtn" style="margin-top:14px" href="#">${t('payUpi')}</a>
+        <p class="center small muted" style="margin:14px 0 0">${t('scanQr')}</p><div class="qr" id="qr"></div>
+        <p class="center small">UPI ID: <span class="upi-id">${esc(upi)}</span> <button class="btn btn-sm btn-ghost" id="copyUpi">${t('copy')}</button></p>`
+        : `<p class="small muted" style="margin-top:14px">⚠️ ${t('upiNotSet')}</p>`}
+      ${SETTINGS.givingNote ? `<p class="small muted center" style="margin-top:10px">${esc(SETTINGS.givingNote)}</p>` : ''}
+    </div>
+    ${SETTINGS.givingLogEnabled !== false ? `<div class="section"><h2>${t('logGift')}</h2></div><p class="small muted" style="margin-top:-4px">${t('logGiftIntro')}</p>
+    <form class="card" id="gvForm">${hp}
+      ${field('name', t('name'), 'text', true, 'autocomplete="name"')}
+      ${field('phone', t('phone'), 'tel', false, 'autocomplete="tel" inputmode="tel"')}
+      ${field('amount', t('amount'), 'number', true, 'min="1" inputmode="numeric"')}
+      ${field('upiRef', t('upiRef'), 'text', false)}
+      <input type="hidden" name="fund" value="${esc(fund)}">
+      <button class="btn btn-block" type="submit">${t('send')}</button></form>` : ''}`;
+
+  const upiLink = () => {
+    const p = new URLSearchParams({ pa: upi, pn: SETTINGS.upiName || 'Grace Covenant Church', cu: 'INR', tn: 'GCC ' + fund });
+    if (amount) p.set('am', Number(amount).toFixed(2));
+    return 'upi://pay?' + p.toString().replace(/\+/g, '%20');
+  };
+  const refresh = () => {
+    if (!upi || !$('#payBtn')) return;   // no UPI set, or user already left this page
+    $('#payBtn').href = upiLink();
+    const box = $('#qr');
+    if (window.qrcode) { const qr = window.qrcode(0, 'M'); qr.addData(upiLink()); qr.make(); box.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
+    else box.innerHTML = '';
+    const gf = $('#gvForm'); if (gf) { gf.elements.fund.value = fund; if (amount && !gf.elements.amount.value) gf.elements.amount.value = amount; }
+  };
+  $$('#funds .chip').forEach(c => c.addEventListener('click', () => { $$('#funds .chip').forEach(x => x.classList.remove('on')); c.classList.add('on'); fund = c.dataset.f; refresh(); }));
+  $$('#quickAmt button').forEach(b => b.addEventListener('click', () => { $$('#quickAmt button').forEach(x => x.classList.remove('on')); b.classList.add('on'); amount = b.dataset.a; $('#amt').value = amount; refresh(); }));
+  $('#amt').addEventListener('input', e => { amount = e.target.value; $$('#quickAmt button').forEach(x => x.classList.toggle('on', x.dataset.a === amount)); refresh(); });
+  if ($('#copyUpi')) $('#copyUpi').addEventListener('click', async () => { try { await navigator.clipboard.writeText(upi); toast(t('copied')); } catch (_) {} });
+  if ($('#gvForm')) wireForm($('#gvForm'), 'giving', t('thanksGift'));
+  refresh();
+  if (!window.qrcode) setTimeout(refresh, 1200); // QR library loads deferred
+}
+
+/* ============================================================
+ *  ROUTER
+ * ============================================================ */
+const routes = [
+  [/^\/?(home)?$/, pageHome, 'home'],
+  [/^\/watch$/, pageWatch, 'watch'],
+  [/^\/sermon\/([^?]+)\??(.*)$/, pageSermon, 'watch'],
+  [/^\/series\/([^?]+)$/, pageSeries, 'watch'],
+  [/^\/devotionals$/, pageDevotionals, 'home'],
+  [/^\/connect$/, pageConnect, 'connect'],
+  [/^\/bulletin$/, pageBulletin, 'connect'],
+  [/^\/events$/, pageEvents, 'connect'],
+  [/^\/event\/([^?]+)$/, pageEvent, 'connect'],
+  [/^\/groups$/, pageGroups, 'connect'],
+  [/^\/resources$/, pageResources, 'connect'],
+  [/^\/newhere\??(.*)$/, pageNewHere, 'connect'],
+  [/^\/care$/, pageCare, 'care'],
+  [/^\/give$/, pageGive, 'give']
+];
+
+async function router() {
+  timers.forEach(clearInterval); timers = [];
+  const path = (location.hash || '#/home').slice(1);
+  for (const [re, fn, tab] of routes) {
+    const m = path.match(re);
+    if (!m) continue;
+    $$('.tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
+    app.innerHTML = skeleton();
+    window.scrollTo(0, 0);
+    try { await fn(...m.slice(1).map(x => x && decodeURIComponent(x))); }
+    catch (e) { console.error(e); app.innerHTML = errorView(); }
+    app.focus({ preventScroll: true });
+    return;
+  }
+  location.hash = '#/home';
+}
+
+/* ============================================================
+ *  SETTINGS, LANGUAGE, INSTALL
+ * ============================================================ */
+function applySettings(s) {
+  if (!s) return;
+  SETTINGS = Object.assign({}, SETTINGS, s); store.set('settings', SETTINGS);
+  const n = $('#notice');
+  if (SETTINGS.notice) { n.textContent = SETTINGS.notice; n.hidden = false; } else if (!DEMO) n.hidden = true;
+}
+
+function applyLang() {
+  document.documentElement.lang = LANG === 'hi' ? 'hi' : 'en';
+  $('#langBtn').textContent = t('langBtn');
+  $$('[data-t]').forEach(el => { el.textContent = t(el.dataset.t); });
+  $('#installText').textContent = t('install');
+  $('#installBtn').textContent = t('installBtn');
+}
+$('#langBtn').addEventListener('click', () => { LANG = LANG === 'en' ? 'hi' : 'en'; store.set('lang', LANG); applyLang(); router(); });
+
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); deferredPrompt = e;
+  if (!store.get('installDismissed')) $('#installBar').hidden = false;
+});
+$('#installBtn').addEventListener('click', async () => {
+  if (deferredPrompt) { deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; }
+  else toast(t('iosInstall'));
+  $('#installBar').hidden = true;
+});
+$('#installClose').addEventListener('click', () => { $('#installBar').hidden = true; store.set('installDismissed', true); });
+(() => { // iPhone: no install prompt, so show a hint once
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent), standalone = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  if (ios && !standalone && !store.get('installDismissed')) { $('#installBar').hidden = false; }
+})();
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+
+/* ============================================================
+ *  DEMO DATA (used only when API_URL is blank)
+ * ============================================================ */
+function demoApi(action, p) {
+  const today = new Date(), iso = n => { const d = new Date(today); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const L = (r) => { const x = String(r.language || '').toUpperCase(); return !x || x === 'BOTH' || x === LANG.toUpperCase(); };
+  const settings = {
+    churchName: 'Grace Covenant Church', churchShort: 'GCC Shillong', tagline: 'Welcome home', taglineHi: 'आपका स्वागत है',
+    youtubeHandle: '@gracecovenantchurchshillong', serviceDay: 0, serviceTime: '10:30', serviceLabel: 'Sunday Worship', serviceLabelHi: 'रविवार आराधना',
+    address: 'Shillong, Meghalaya', upiId: 'gccshillong@upi', upiName: 'Grace Covenant Church', funds: 'Tithe,Offering,Missions,Building Fund',
+    givingLogEnabled: true, prayerWallEnabled: true, givingNote: 'Contributions are accepted only from Indian bank accounts.', notice: ''
+  };
+  const sermons = [
+    { id: 'demo1', title: 'Faithful With Little — The Parable of the Talents', date: iso(-0) + 'T10:30:00', speaker: 'Senior Pastor', series: 'stewardship', scripture: 'Matthew 25:14–30', language: 'EN', summary: 'Part 1 of the Stewardship Parables series.', notesId: 'stew-1' },
+    { id: 'demo2', title: 'विश्वासयोग्य भण्डारी', date: iso(-7) + 'T10:30:00', speaker: 'Pastor', series: 'stewardship', scripture: 'लूका 16:1–13', language: 'HI', summary: '' },
+    { id: 'demo3', title: 'The Unforgiving Servant', date: iso(-14) + 'T10:30:00', speaker: 'Senior Pastor', series: 'stewardship', scripture: 'Matthew 18:21–35', language: 'EN' },
+    { id: 'demo4', title: 'Emmanuel — God With Us', date: iso(-21) + 'T10:30:00', speaker: 'Guest Speaker', series: '', scripture: 'Isaiah 7:14', language: 'EN' },
+    { id: 'demo5', title: 'The Rich Fool', date: iso(-28) + 'T10:30:00', speaker: 'Pastor', series: 'stewardship', scripture: 'Luke 12:13–21', language: 'EN' }
+  ].map(s => Object.assign({ thumb: '', youtube: false, audio: '' }, s));
+  const series = [{ id: 'stewardship', title: 'Stewardship Parables', subtitle: 'Faithful with what He gives', description: 'A 4-part journey through the kingdom parables of stewardship.', count: 4 },
+    { id: 'advent', title: 'Advent 2026', subtitle: 'Waiting for the King', count: 0 }];
+  const notes = { 'stew-1': { id: 'stew-1', title: 'The Parable of the Talents', scripture: 'Matthew 25:14–30', outline: '# Everything we have is entrusted\n- The master gave to each according to his [[ability]].\n- We are not owners but [[stewards]].\n# Faithfulness, not size\n- The reward was the same for 5 and 2 talents: "Well done, good and [[faithful]] servant."\n# Fear buries potential\n- The third servant hid his talent because he was [[afraid]].\n> Reflect: What has God placed in my hands this week?' } };
+  const devos = [
+    { date: iso(0), language: 'EN', title: 'Steady in Every Season', verseRef: 'Psalm 46:1', verse: 'God is our refuge and strength, a very present help in trouble.', body: 'Whatever this week holds, God is not distant. He is present — right here, right now. Take a moment to hand Him the thing you are carrying.', theme: 'Trust' },
+    { date: iso(0), language: 'HI', title: 'हर मौसम में स्थिर', verseRef: 'भजन संहिता 46:1', verse: '(यहाँ हिंदी बाइबिल से पद आएगा)', body: 'इस सप्ताह चाहे कुछ भी हो, परमेश्वर दूर नहीं है। वह अभी, यहीं आपके साथ है।', theme: 'भरोसा' },
+    { date: iso(-1), language: 'EN', title: 'Light in the Darkness', verseRef: 'John 1:5', verse: 'And the light shineth in darkness; and the darkness comprehended it not.', body: 'Advent reminds us that the darkest night is not the end of the story.', theme: 'Advent' }
+  ];
+  const bulletin = [
+    { date: iso(0), title: 'Welcome to the GCC Connect app!', body: 'Sermons, notes, events, prayer and giving — all in one place. Tap "Add to Home Screen" to install.', pinned: true, language: 'Both' },
+    { date: iso(-1), title: 'Christmas choir practice', body: 'Saturday 4 PM in the main hall. All voices welcome!', language: 'EN' },
+    { date: iso(-1), title: 'क्रिसमस कार्यक्रम', body: 'हिंदी विभाग का क्रिसमस उत्सव — सभी आमंत्रित हैं।', language: 'HI' },
+    { date: iso(-2), title: 'House groups meet this week', body: 'Find your nearest house group.', link: '#/groups', linkLabel: 'Find a group', language: 'EN' }
+  ];
+  const events = [
+    { id: 'christmas-2026', title: 'Christmas Celebration Service', start: '2026-12-25T10:30:00', end: '2026-12-25T13:00:00', location: 'GCC Shillong', language: 'Both', description: 'Celebrate the birth of our Saviour with worship, carols and the Word. Bring your family and friends!', rsvpOpen: true, capacity: 0, going: 48 },
+    { id: 'watchnight-2026', title: 'Watch Night Service', start: '2026-12-31T21:00:00', end: '2027-01-01T00:30:00', location: 'GCC Shillong', language: 'Both', description: 'Pray out the old year and welcome 2027 together.', rsvpOpen: false },
+    { id: 'youth-jan', title: 'Youth Retreat 2027', start: '2027-01-16T09:00:00', end: '2027-01-17T16:00:00', location: 'Upper Shillong', language: 'EN', description: 'Two days of worship, teaching and fellowship.', rsvpOpen: true, capacity: 60, going: 22 }
+  ];
+  const groups = [
+    { name: 'House Group 1', leader: '(Leader name)', area: 'Laitumkhrah', day: 'Wednesday', time: '6:30 PM', language: 'EN' },
+    { name: 'House Group 2', leader: '(Leader name)', area: 'Mawlai', day: 'Thursday', time: '6:30 PM', language: 'EN' },
+    { name: 'Hindi House Group', leader: '(Leader name)', area: 'Police Bazar', day: 'Friday', time: '7:00 PM', language: 'HI' }
+  ];
+  const resources = [
+    { title: 'Stewardship Parables — Study Guide', type: 'PDF', language: 'EN', topic: 'Bible study', url: 'https://drive.google.com/', description: 'Workbook for house groups.' },
+    { title: 'Foundations — New Believers Course', type: 'PDF', language: 'EN', topic: 'Discipleship', url: 'https://drive.google.com/', description: '8 lessons on the basics of faith.' },
+    { title: 'प्रार्थना मार्गदर्शिका', type: 'PDF', language: 'HI', topic: 'Prayer', url: 'https://drive.google.com/', description: 'हिंदी प्रार्थना पुस्तिका।' }
+  ];
+  const prayers = [
+    { id: 'p1', name: 'Anita', request: 'Please pray for my mother’s recovery after surgery.', date: iso(-1), prayed: 23 },
+    { id: 'p2', name: 'Rahul', request: 'Thank God — I got the job! Praying for wisdom as I start.', date: iso(-3), prayed: 41, answered: true },
+    { id: 'p3', name: 'Daniel', request: 'Pray for our house group outreach this Christmas.', date: iso(-4), prayed: 12 }
+  ];
+  switch (action) {
+    case 'home': return { settings, devotional: devos.filter(L)[0], latest: sermons[0], sermons: sermons.slice(1), bulletin: bulletin.filter(L), events: events.filter(L).slice(0, 3), series };
+    case 'sermons': return { sermons, series };
+    case 'sermon': { const s = sermons.find(x => x.id === p.id) || sermons[0]; const sr = series.find(x => x.id === s.series); return { sermon: s, notes: notes[s.notesId] || null, series: sr ? { id: sr.id, title: sr.title } : null, related: sermons.filter(x => x.id !== s.id && (!sr || x.series === sr.id)) }; }
+    case 'series': { const sr = series.find(x => x.id === p.id) || series[0]; return { series: sr, sermons: sermons.filter(x => x.series === sr.id).reverse() }; }
+    case 'devotionals': return { devotionals: devos.filter(L) };
+    case 'bulletin': return { bulletin: bulletin.filter(L) };
+    case 'events': return { events: events.filter(L) };
+    case 'groups': return { groups };
+    case 'resources': return { resources: resources.filter(L) };
+    case 'prayerwall': return { prayers };
+    case 'settings': return { settings };
+  }
+  return {};
+}
+
+/* ============================================================
+ *  START
+ * ============================================================ */
+applyLang();
+applySettings(SETTINGS);
+if (DEMO) { const n = $('#notice'); n.textContent = t('demo'); n.hidden = false; }
+window.addEventListener('hashchange', router);
+router();
+})();
