@@ -1,6 +1,6 @@
 /* GCC Connect — service worker: makes the app installable and opens offline.
    Bump VERSION whenever you change index.html / app.js / styles.css. */
-const VERSION = 'gcc-v6';
+const VERSION = 'gcc-v8';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.json',
   'icons/icon-192.png', 'icons/icon-512.png'];
 

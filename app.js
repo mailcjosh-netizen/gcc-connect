@@ -60,7 +60,8 @@ const T = {
     logGift: 'Need a receipt?', logGiftIntro: 'After paying, share your UPI reference so the treasurer can verify and issue a receipt.',
     upiRef: 'UPI reference / UTR no.', thanksGift: 'Thank you for your generosity! The treasurer will verify your gift.',
     install: 'Install the GCC app', installBtn: 'Install', iosInstall: 'Tap Share ⬆︎ then "Add to Home Screen"',
-    shared: 'Link copied', contact: 'Contact us'
+    shared: 'Link copied', contact: 'Contact us',
+    serviceTimings: 'Service timings', location: 'Location', prayerCounselling: 'Prayer & counselling', callUs: 'Call for prayer'
   },
   hi: {
     home: 'होम', watch: 'देखें', connect: 'जुड़ें', care: 'प्रार्थना', give: 'भेंट',
@@ -97,7 +98,8 @@ const T = {
     logGift: 'रसीद चाहिए?', logGiftIntro: 'भुगतान के बाद अपना UPI संदर्भ नंबर भेजें ताकि कोषाध्यक्ष जाँच कर रसीद दे सकें।',
     upiRef: 'UPI संदर्भ / UTR नंबर', thanksGift: 'आपकी उदारता के लिए धन्यवाद! कोषाध्यक्ष आपकी भेंट की पुष्टि करेंगे।',
     install: 'GCC ऐप इंस्टॉल करें', installBtn: 'इंस्टॉल', iosInstall: 'Share ⬆︎ दबाएँ, फिर "Add to Home Screen"',
-    shared: 'लिंक कॉपी हो गया', contact: 'संपर्क करें'
+    shared: 'लिंक कॉपी हो गया', contact: 'संपर्क करें',
+    serviceTimings: 'आराधना का समय', location: 'पता', prayerCounselling: 'प्रार्थना एवं परामर्श', callUs: 'प्रार्थना के लिए कॉल करें'
   }
 };
 const t = k => (T[LANG] && T[LANG][k]) || T.en[k] || k;
@@ -193,25 +195,57 @@ function wirePlayers(root = app) {
   }));
 }
 
-/* Next service countdown / live state */
-function nextService() {
+/* ---------- Service timings ----------
+ * Settings ▸ services   (one service per line, or separated by ;)
+ *   Sunday Worship | 10:00 AM | English
+ *   Hindi Service | 12:00 PM | Khasi & Hindi
+ *   Youth Service | 3:00 PM
+ * Optional Hindi version in "servicesHi". Day comes from serviceDay (0 = Sunday).
+ * If "services" is blank, the single serviceLabel + serviceTime is used. */
+function parseTime(txt) {
+  const m = String(txt || '').match(/(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?\s*m?/i) || String(txt || '').match(/(\d{1,2})[:.](\d{2})/);
+  if (!m) return null;
+  let h = Number(m[1]); const min = Number(m[2] || 0), ap = (m[3] || '').toLowerCase();
+  if (ap === 'p' && h < 12) h += 12;
+  if (ap === 'a' && h === 12) h = 0;
+  return h < 24 && min < 60 ? { h, m: min } : null;
+}
+function serviceList() {
   const day = Number(SETTINGS.serviceDay || 0);
-  const tm = String(SETTINGS.serviceTime || '11:00').match(/(\d{1,2}):(\d{2})/) || [0, 11, 0];  // accepts "11:00" or "1899-12-30T11:00:00"
-  const hh = Number(tm[1]), mm = Number(tm[2]);
-  const now = new Date(), d = new Date(now);
-  d.setHours(hh || 0, mm || 0, 0, 0);
-  let add = (day - now.getDay() + 7) % 7;
-  if (add === 0 && now - d > 2 * 3600e3) add = 7;   // service over (2h window) → next week
-  d.setDate(d.getDate() + add);
-  return { at: d, live: now >= d && now - d <= 2 * 3600e3 };
+  const raw = String(S('services') || '').trim();
+  let list = raw.split(/\r?\n|;/).map(l => l.trim()).filter(Boolean).map(l => {
+    const [name, time, note] = l.split('|').map(x => (x || '').trim());
+    const tm = parseTime(time);
+    return tm ? { name, note, day, h: tm.h, m: tm.m } : null;
+  }).filter(Boolean);
+  if (!list.length) {
+    const tm = parseTime(SETTINGS.serviceTime) || { h: 11, m: 0 };
+    list = [{ name: S('serviceLabel') || 'Sunday Worship', note: '', day, h: tm.h, m: tm.m }];
+  }
+  return list.sort((a, b) => (a.h * 60 + a.m) - (b.h * 60 + b.m));
+}
+const fmtHM = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }); };
+
+/* Which service is live now, or which one is next */
+function nextService() {
+  const now = new Date(), list = serviceList();
+  const occ = list.map((s, i) => {
+    const d = new Date(now); d.setHours(s.h, s.m, 0, 0);
+    let add = (s.day - now.getDay() + 7) % 7;
+    const nextStart = list[i + 1] ? (list[i + 1].h * 60 + list[i + 1].m) - (s.h * 60 + s.m) : 120;
+    const window = Math.min(120, Math.max(30, nextStart)) * 6e4;      // live until the next service starts (max 2 h)
+    if (add === 0 && now - d > window) add = 7;
+    d.setDate(d.getDate() + add);
+    return { svc: s, at: d, live: now >= d && now - d <= window };
+  });
+  return occ.find(o => o.live) || occ.sort((a, b) => a.at - b.at)[0];
 }
 function serviceCardHtml() {
-  const label = S('serviceLabel') || 'Sunday Worship';
   const handle = String(SETTINGS.youtubeHandle || '@gracecovenantchurchshillong').replace(/^@?/, '@');
   const liveUrl = `https://www.youtube.com/${handle}/live`;
   return `<section class="hero" id="serviceCard">
     <div class="eyebrow">${esc(S('tagline') || 'Welcome home')}</div>
-    <h1>${esc(label)}</h1>
+    <h1 id="svcName">${esc(S('serviceLabel') || 'Sunday Worship')}</h1>
     <div id="svcBody"></div>
     <div class="row wrap">
       <a class="btn btn-gold" href="${liveUrl}" target="_blank" rel="noopener">▶ ${t('watchLive')}</a>
@@ -220,11 +254,31 @@ function serviceCardHtml() {
 }
 function tickService() {
   const el = $('#svcBody'); if (!el) return;
-  const { at, live } = nextService();
-  if (live) { el.innerHTML = `<p style="margin:2px 0 14px;font-weight:700"><span class="live-dot"></span>${t('liveNow')}</p>`; return; }
+  const { at, live, svc } = nextService();
+  $('#svcName').textContent = svc.name;
+  const note = svc.note ? `<div class="small" style="opacity:.85;margin-top:-4px">${esc(svc.note)}</div>` : '';
+  if (live) { el.innerHTML = `${note}<p style="margin:6px 0 14px;font-weight:700"><span class="live-dot"></span>${t('liveNow')}</p>`; return; }
   const ms = at - new Date(), d = Math.floor(ms / 864e5), h = Math.floor(ms / 36e5) % 24, m = Math.floor(ms / 6e4) % 60;
-  el.innerHTML = `<div class="small" style="opacity:.85">${t('nextService')} · ${esc(at.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'short' }))}, ${esc(at.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }))}</div>
+  el.innerHTML = `${note}<div class="small" style="opacity:.85;margin-top:4px">${t('nextService')} · ${esc(at.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'short' }))}, ${esc(fmtHM(svc.h, svc.m))}</div>
     <div class="countdown"><div><b>${d}</b><span>${t('days')}</span></div><div><b>${h}</b><span>${t('hrs')}</span></div><div><b>${m}</b><span>${t('min')}</span></div></div>`;
+}
+
+/* "Service timings" + "Visit us" card (Home, Connect) */
+function visitCardHtml() {
+  const list = serviceList();
+  const dayName = (() => { const d = new Date(); d.setDate(d.getDate() + ((Number(SETTINGS.serviceDay || 0) - d.getDay() + 7) % 7)); return d.toLocaleDateString(locale(), { weekday: 'long' }); })();
+  const phones = String(SETTINGS.prayerPhones || '').split(/[,;\/]/).map(x => x.trim()).filter(Boolean);
+  const addr = SETTINGS.address ? esc(SETTINGS.address) : '';
+  return `<div class="section"><h2>⛪ ${t('serviceTimings')}</h2><span class="small muted">${esc(dayName)}</span></div>
+    <div class="card tight">
+      ${list.map(s => `<div class="svc-row"><div class="svc-time">${esc(fmtHM(s.h, s.m))}</div><div><strong>${esc(s.name)}</strong>${s.note ? `<div class="small muted">${esc(s.note)}</div>` : ''}</div></div>`).join('')}
+    </div>
+    ${addr || phones.length ? `<div class="card" style="margin-top:12px">
+      ${addr ? `<div class="row" style="align-items:flex-start"><span>📍</span><div class="spacer"><strong>${t('location')}</strong><div class="small">${addr}</div></div>
+        ${safeUrl(SETTINGS.mapUrl) ? `<a class="btn btn-sm btn-ghost" href="${esc(SETTINGS.mapUrl)}" target="_blank" rel="noopener">${t('directions')}</a>` : ''}</div>` : ''}
+      ${phones.length ? `<div class="row" style="align-items:flex-start;margin-top:${addr ? 14 : 0}px"><span>📞</span><div class="spacer"><strong>${t('prayerCounselling')}</strong>
+        <div class="row wrap" style="margin-top:6px">${phones.map(ph => `<a class="btn btn-sm btn-ghost" href="tel:${esc(ph.replace(/[^\d+]/g, ''))}">${esc(ph)}</a>`).join('')}</div></div></div>` : ''}
+    </div>` : ''}`;
 }
 
 async function shareThis(title) {
@@ -299,6 +353,8 @@ async function pageHome() {
     ${d.events && d.events.length ? `${sectionHead(t('upcoming'), '#/events')}<div class="stack">${d.events.map(eventRow).join('')}</div>` : ''}
 
     ${d.sermons && d.sermons.length ? `${sectionHead(t('moreSermons'), '#/watch')}<div class="card tight">${d.sermons.slice(0, 4).map(sermonRow).join('')}</div>` : ''}
+
+    ${visitCardHtml()}
 
     <div class="card" style="margin-top:22px"><div class="newhere row"><div class="spacer"><h3>${t('newHere')}</h3><p class="small muted">${t('connectCardIntro')}</p></div></div>
       <a class="btn btn-block" href="#/newhere">${t('connectCard')} →</a></div>
@@ -441,6 +497,7 @@ async function pageConnect() {
       <a href="#/newhere"><span class="ico">👋</span>${t('newHere')}</a>
       <a href="#/devotionals"><span class="ico">📖</span>${t('devotionals')}</a>
     </div>
+    ${visitCardHtml()}
     ${d.bulletin && d.bulletin.length ? `${sectionHead(t('announcements'), '#/bulletin')}<div class="stack">${d.bulletin.map(bulletinCard).join('')}</div>` : ''}
     ${d.events && d.events.length ? `${sectionHead(t('upcoming'), '#/events')}<div class="stack">${d.events.map(eventRow).join('')}</div>` : ''}
     ${contactFooter()}`;
@@ -527,7 +584,9 @@ function pageNewHere(query) {
 }
 
 async function pageCare() {
+  const phones = String(SETTINGS.prayerPhones || '').split(/[,;\/]/).map(x => x.trim()).filter(Boolean);
   app.innerHTML = `<h1>${t('prayTitle')}</h1><p class="muted">${t('prayIntro')}</p>
+    ${phones.length ? `<div class="row wrap" style="margin-top:10px"><span class="small"><strong>📞 ${t('callUs')}:</strong></span>${phones.map(ph => `<a class="btn btn-sm btn-ghost" href="tel:${esc(ph.replace(/[^\d+]/g, ''))}">${esc(ph)}</a>`).join('')}</div>` : ''}
     <form class="card" id="prForm" style="margin-top:14px">${hp}
       <div class="field"><label class="lbl" for="f_req">${t('yourRequest')}</label><textarea class="input" id="f_req" name="request" required minlength="5" maxlength="1500"></textarea></div>
       <div class="field seg">
@@ -735,7 +794,7 @@ function demoApi(action, p) {
   const settings = {
     churchName: 'Grace Covenant Church', churchShort: 'GCC Shillong', tagline: 'Welcome home', taglineHi: 'आपका स्वागत है',
     youtubeHandle: '@gracecovenantchurchshillong', serviceDay: 0, serviceTime: '10:30', serviceLabel: 'Sunday Worship', serviceLabelHi: 'रविवार आराधना',
-    address: 'Shillong, Meghalaya', upiId: 'gccshillong@upi', upiName: 'Grace Covenant Church', funds: 'Tithe,Offering,Missions,Building Fund',
+    address: 'Howell Road, Laban, Shillong – 793004', prayerPhones: '+91 9863191581, +91 9402588832', services: 'Sunday Worship | 10:00 AM | English; Hindi Service | 12:00 PM | Khasi & Hindi; Youth Service | 3:00 PM', upiId: 'gccshillong@upi', upiName: 'Grace Covenant Church', funds: 'Tithe,Offering,Missions,Building Fund',
     givingLogEnabled: true, prayerWallEnabled: true, givingNote: 'Contributions are accepted only from Indian bank accounts.', notice: ''
   };
   const sermons = [
