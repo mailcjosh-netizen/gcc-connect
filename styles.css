@@ -286,3 +286,15 @@ textarea.input { min-height: 110px; resize: vertical; }
 .svc-row:last-child { border-bottom: 0; }
 .svc-time { flex: none; min-width: 84px; font-family: var(--serif); font-weight: 700; font-size: 1.05rem; color: var(--navy-2); }
 @media (prefers-color-scheme: dark) { .svc-time { color: var(--gold); } }
+
+/* ---------- YouTube channel tabs & cards ---------- */
+.ch-tabs { display: flex; gap: 8px; overflow-x: auto; margin-top: 12px; padding-bottom: 4px; scrollbar-width: none; }
+.ch-tabs::-webkit-scrollbar { display: none; }
+.ch-tab { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); font-weight: 600; font-size: .9rem; white-space: nowrap; }
+.ch-tab img, .ch-tab .ch-ph { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; }
+.ch-tab.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.ch-ph { width: 36px; height: 36px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--gold-soft); color: var(--navy); font-weight: 700; flex: none; }
+.ch-avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; flex: none; }
+.ch-cards > * { width: 250px; }
+.ch-card h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.btn-yt { background: #e62117; color: #fff; }

@@ -61,7 +61,7 @@ const T = {
     upiRef: 'UPI reference / UTR no.', thanksGift: 'Thank you for your generosity! The treasurer will verify your gift.',
     install: 'Install the GCC app', installBtn: 'Install', iosInstall: 'Tap Share ⬆︎ then "Add to Home Screen"',
     shared: 'Link copied', contact: 'Contact us',
-    serviceTimings: 'Service timings', location: 'Location', prayerCounselling: 'Prayer & counselling', callUs: 'Call for prayer'
+    serviceTimings: 'Service timings', ourChannels: 'Our YouTube channels', videos: 'videos', subscribe: 'Subscribe', location: 'Location', prayerCounselling: 'Prayer & counselling', callUs: 'Call for prayer'
   },
   hi: {
     home: 'होम', watch: 'देखें', connect: 'जुड़ें', care: 'प्रार्थना', give: 'भेंट',
@@ -99,7 +99,7 @@ const T = {
     upiRef: 'UPI संदर्भ / UTR नंबर', thanksGift: 'आपकी उदारता के लिए धन्यवाद! कोषाध्यक्ष आपकी भेंट की पुष्टि करेंगे।',
     install: 'GCC ऐप इंस्टॉल करें', installBtn: 'इंस्टॉल', iosInstall: 'Share ⬆︎ दबाएँ, फिर "Add to Home Screen"',
     shared: 'लिंक कॉपी हो गया', contact: 'संपर्क करें',
-    serviceTimings: 'आराधना का समय', location: 'पता', prayerCounselling: 'प्रार्थना एवं परामर्श', callUs: 'प्रार्थना के लिए कॉल करें'
+    serviceTimings: 'आराधना का समय', ourChannels: 'हमारे YouTube चैनल', videos: 'वीडियो', subscribe: 'सब्सक्राइब करें', location: 'पता', prayerCounselling: 'प्रार्थना एवं परामर्श', callUs: 'प्रार्थना के लिए कॉल करें'
   }
 };
 const t = k => (T[LANG] && T[LANG][k]) || T.en[k] || k;
@@ -346,6 +346,8 @@ async function pageHome() {
       <a class="card card-link sermon-big" href="#/sermon/${encodeURIComponent(d.latest.id)}">${thumbHtml(d.latest)}
       <h2>${esc(d.latest.title)}</h2><div class="meta">${sermonMeta(d.latest)} ${langBadge(d.latest.language)}</div></a>` : ''}
 
+    ${channelsHtml(d.channels)}
+
     ${d.series && d.series.length ? `${sectionHead(t('series'), '#/watch')}<div class="hscroll">${d.series.map(seriesTile).join('')}</div>` : ''}
 
     ${d.bulletin && d.bulletin.length ? `${sectionHead(t('announcements'), '#/bulletin')}<div class="stack">${d.bulletin.slice(0, 3).map(bulletinCard).join('')}</div>` : ''}
@@ -371,16 +373,26 @@ function contactFooter() {
   return bits.length ? `<p class="center small muted" style="margin-top:26px">${bits.join(' &nbsp;·&nbsp; ')}</p>` : '';
 }
 
-async function pageWatch() {
+const chName = c => (LANG === 'hi' && c.nameHi) || c.name;
+
+/* Channel tabs: Sermons · Children's Ministry · Hindi Section … (from Settings ▸ channels) */
+async function pageWatch(chKey) {
   const d = await api('sermons');
-  const all = d.sermons || [], series = d.series || [];
+  const channels = (d.channels && d.channels.length) ? d.channels : [{ key: 'main', name: t('sermons'), count: (d.sermons || []).length }];
+  const cur = channels.find(c => c.key === chKey) || channels[0];
+  const all = (d.sermons || []).filter(s => (s.channel || 'main') === cur.key);
+  const series = cur.key === 'main' ? (d.series || []) : [];
   let q = '', sel = 'all';
-  app.innerHTML = `<h1>${t('sermons')}</h1>
+  app.innerHTML = `<h1>${t('watch')}</h1>
+    ${channels.length > 1 ? `<div class="ch-tabs" role="tablist">${channels.map(c => `<a role="tab" class="ch-tab ${c.key === cur.key ? 'on' : ''}" href="#/watch/${encodeURIComponent(c.key)}" aria-selected="${c.key === cur.key}">
+      ${c.thumb ? `<img src="${esc(c.thumb)}" alt="" loading="lazy">` : `<span class="ch-ph">${esc(chName(c).charAt(0))}</span>`}<span>${esc(chName(c))}</span></a>`).join('')}</div>` : ''}
+    <div class="row" style="margin-top:12px"><div class="spacer"><h2>${esc(chName(cur))}</h2><span class="small muted">${all.length} ${t('videos')}</span></div>
+      ${cur.url ? `<a class="btn btn-sm btn-yt" href="${esc(cur.url)}?sub_confirmation=1" target="_blank" rel="noopener">▶ ${t('subscribe')}</a>` : ''}</div>
     ${series.length ? `<div class="section" style="margin-top:12px"><h2>${t('series')}</h2></div><div class="hscroll">${series.map(seriesTile).join('')}</div>` : ''}
-    <div style="margin-top:18px"><input class="search" id="q" type="search" placeholder="${esc(t('search'))}" aria-label="${esc(t('search'))}">
-    <div class="chips" id="langChips">
+    <div style="margin-top:16px"><input class="search" id="q" type="search" placeholder="${esc(t('search'))}" aria-label="${esc(t('search'))}">
+    ${cur.key === 'main' ? `<div class="chips" id="langChips">
       <button class="chip on" data-l="all">${t('all')}</button><button class="chip" data-l="EN">English</button><button class="chip" data-l="HI">हिंदी</button><button class="chip" data-l="KH">Khasi</button>
-    </div></div>
+    </div>` : ''}</div>
     <div class="card tight" id="list"></div>`;
   const draw = () => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -390,19 +402,30 @@ async function pageWatch() {
       const hay = [s.title, s.speaker, s.series, s.scripture, s.summary].join(' ').toLowerCase();
       return words.every(w => hay.includes(w));
     });
-    $('#list').innerHTML = out.length ? out.slice(0, 120).map(sermonRow).join('') : emptyView();
+    $('#list').innerHTML = out.length ? out.slice(0, 150).map(sermonRow).join('') : emptyView();
   };
   $('#q').addEventListener('input', e => { q = e.target.value; draw(); });
   $$('#langChips .chip').forEach(c => c.addEventListener('click', () => {
     $$('#langChips .chip').forEach(x => x.classList.remove('on')); c.classList.add('on'); sel = c.dataset.l; draw();
   }));
+  const on = $('.ch-tab.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
   draw();
+}
+
+/* Home: "Our YouTube channels" cards */
+function channelsHtml(channels) {
+  if (!channels || channels.length < 2) return '';
+  return `${sectionHead(t('ourChannels'))}<div class="hscroll ch-cards">${channels.map(c => `
+    <a class="card card-link ch-card" href="#/watch/${encodeURIComponent(c.key)}">
+      ${c.latest ? thumbHtml(c.latest) : `<div class="thumb"><div class="ph">${esc(chName(c))}</div></div>`}
+      <div class="row" style="margin-top:10px">${c.thumb ? `<img class="ch-avatar" src="${esc(c.thumb)}" alt="" loading="lazy">` : `<span class="ch-ph">${esc(chName(c).charAt(0))}</span>`}
+        <div class="spacer" style="min-width:0"><h3>${esc(chName(c))}</h3><div class="meta">${c.count} ${t('videos')}</div></div></div></a>`).join('')}</div>`;
 }
 
 async function pageSermon(id, query) {
   const d = await api('sermon', { id });
   const s = d.sermon;
-  app.innerHTML = `${backLink('#/watch')}
+  app.innerHTML = `${backLink('#/watch/' + encodeURIComponent(s.channel || 'main'))}
     ${thumbHtml(s, { player: true })}
     <div style="margin-top:12px">${langBadge(s.language)} ${d.series ? `<a class="badge" href="#/series/${encodeURIComponent(d.series.id)}">${esc(d.series.title)}</a>` : ''}</div>
     <h1 style="margin-top:6px;font-size:1.45rem">${esc(s.title)}</h1>
@@ -673,7 +696,7 @@ async function pageGive() {
  * ============================================================ */
 const routes = [
   [/^\/?(home)?$/, pageHome, 'home'],
-  [/^\/watch$/, pageWatch, 'watch'],
+  [/^\/watch\/?([^?\/]*)$/, pageWatch, 'watch'],
   [/^\/sermon\/([^?]+)\??(.*)$/, pageSermon, 'watch'],
   [/^\/series\/([^?]+)$/, pageSeries, 'watch'],
   [/^\/devotionals$/, pageDevotionals, 'home'],
@@ -803,7 +826,15 @@ function demoApi(action, p) {
     { id: 'demo3', title: 'The Unforgiving Servant', date: iso(-14) + 'T10:30:00', speaker: 'Senior Pastor', series: 'stewardship', scripture: 'Matthew 18:21–35', language: 'EN' },
     { id: 'demo4', title: 'Emmanuel — God With Us', date: iso(-21) + 'T10:30:00', speaker: 'Guest Speaker', series: '', scripture: 'Isaiah 7:14', language: 'EN' },
     { id: 'demo5', title: 'The Rich Fool', date: iso(-28) + 'T10:30:00', speaker: 'Pastor', series: 'stewardship', scripture: 'Luke 12:13–21', language: 'EN' }
-  ].map(s => Object.assign({ thumb: '', youtube: false, audio: '' }, s));
+    , { id: 'kids1', title: 'Noah and the Big Boat — Sunday School', date: iso(-2) + 'T10:00:00', channel: 'kids', language: 'EN' },
+    { id: 'kids2', title: 'Christmas Action Song 2026', date: iso(-9) + 'T10:00:00', channel: 'kids', language: 'EN' },
+    { id: 'hin1', title: 'प्रभु की स्तुति हो — हिंदी आराधना', date: iso(-0) + 'T12:00:00', speaker: 'Pastor', channel: 'hindi', language: 'HI' },
+    { id: 'hin2', title: 'क्रिसमस संदेश', date: iso(-7) + 'T12:00:00', channel: 'hindi', language: 'HI' }
+  ].map(s => Object.assign({ thumb: '', youtube: false, audio: '', channel: 'main' }, s));
+  function demoChannels() {
+    return [['main', 'Sermons', 'संदेश', '@gracecovenantchurchshillong'], ['kids', "Children's Ministry", 'बच्चों की सेवकाई', '@ChildrensMinistry'], ['hindi', 'Hindi Section', 'हिंदी विभाग', '@hindisection']]
+      .map(([key, name, nameHi, h]) => { const v = sermons.filter(x => x.channel === key); return { key, name, nameHi, url: 'https://www.youtube.com/' + h, thumb: '', count: v.length, latest: v[0] || null }; });
+  }
   const series = [{ id: 'stewardship', title: 'Stewardship Parables', subtitle: 'Faithful with what He gives', description: 'A 4-part journey through the kingdom parables of stewardship.', count: 4 },
     { id: 'advent', title: 'Advent 2026', subtitle: 'Waiting for the King', count: 0 }];
   const notes = { 'stew-1': { id: 'stew-1', title: 'The Parable of the Talents', scripture: 'Matthew 25:14–30', outline: '# Everything we have is entrusted\n- The master gave to each according to his [[ability]].\n- We are not owners but [[stewards]].\n# Faithfulness, not size\n- The reward was the same for 5 and 2 talents: "Well done, good and [[faithful]] servant."\n# Fear buries potential\n- The third servant hid his talent because he was [[afraid]].\n> Reflect: What has God placed in my hands this week?' } };
@@ -839,8 +870,8 @@ function demoApi(action, p) {
     { id: 'p3', name: 'Daniel', request: 'Pray for our house group outreach this Christmas.', date: iso(-4), prayed: 12 }
   ];
   switch (action) {
-    case 'home': return { settings, devotional: devos.filter(L)[0], latest: sermons[0], sermons: sermons.slice(1), bulletin: bulletin.filter(L), events: events.filter(L).slice(0, 3), series };
-    case 'sermons': return { sermons, series };
+    case 'home': return { settings, devotional: devos.filter(L)[0], latest: sermons[0], sermons: sermons.slice(1).filter(x => x.channel === 'main'), bulletin: bulletin.filter(L), events: events.filter(L).slice(0, 3), series, channels: demoChannels() };
+    case 'sermons': return { sermons, series, channels: demoChannels() };
     case 'sermon': { const s = sermons.find(x => x.id === p.id) || sermons[0]; const sr = series.find(x => x.id === s.series); return { sermon: s, notes: notes[s.notesId] || null, series: sr ? { id: sr.id, title: sr.title } : null, related: sermons.filter(x => x.id !== s.id && (!sr || x.series === sr.id)) }; }
     case 'series': { const sr = series.find(x => x.id === p.id) || series[0]; return { series: sr, sermons: sermons.filter(x => x.series === sr.id).reverse() }; }
     case 'devotionals': return { devotionals: devos.filter(L) };
