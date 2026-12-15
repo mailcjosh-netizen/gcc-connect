@@ -667,16 +667,53 @@ function imageSrc(u) {
   if (/^(images|icons)\/[\w.\-\/]+\.(jpe?g|png|webp|gif)$/i.test(u)) return u;   // a picture uploaded to the GitHub images folder
   return safeUrl(u);
 }
-const looksLikeImage = u => /\.(jpe?g|png|webp|gif)(\?|$)/i.test(u || '') || /drive\.google\.com\/(file\/d\/|open\?id=|uc\?)/.test(u || '');
+// A link in VideoUrl counts as a picture only if it ends in .jpg/.png/.webp/.gif (Drive links there are treated as videos).
+const looksLikeImage = u => /\.(jpe?g|png|webp|gif)(\?|$)/i.test(u || '');
+
+/* Video in VideoUrl → a player at the top of the card (in place of the picture).
+ * YouTube (watch, youtu.be, shorts, live) and Google Drive play inside the card; a direct .mp4 plays in a
+ * built-in player; any other link falls back to a "▶ Video" button. ImageUrl, if filled, becomes the cover. */
+function videoInfo(u) {
+  u = String(u || '').trim(); if (!u) return null;
+  let m = u.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/))([\w-]{11})/);
+  if (m) return { kind: 'youtube', embed: `https://www.youtube-nocookie.com/embed/${m[1]}?autoplay=1&playsinline=1&rel=0&modestbranding=1`, poster: `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg` };
+  m = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)([\w-]{20,})/);
+  if (m) return { kind: 'drive', embed: `https://drive.google.com/file/d/${m[1]}/preview`, poster: `https://drive.google.com/thumbnail?id=${m[1]}&sz=w1280` };
+  if (/^https:\/\/.+\.(mp4|webm|m4v)(\?|$)/i.test(u)) return { kind: 'file', src: u };
+  return safeUrl(u) ? { kind: 'link', href: u } : null;
+}
+function devMediaHtml(v) {
+  const vi = looksLikeImage(v.video) ? null : videoInfo(v.video);
+  const picLink = v.image || (looksLikeImage(v.video) ? v.video : '');
+  const pic = imageSrc(picLink);
+  const alt = esc(v.title || 'Today’s Word');
+  if (vi && (vi.kind === 'youtube' || vi.kind === 'drive')) {
+    const poster = pic || vi.poster;
+    return { top: `<div class="thumb dev-video" data-embed="${esc(vi.embed)}" role="button" tabindex="0" aria-label="Play video">
+        <img src="${esc(poster)}" alt="${alt}" loading="lazy" onerror="this.remove()"><div class="ph ph-under">▶</div><span class="play" aria-hidden="true"></span></div>`, bottom: '' };
+  }
+  if (vi && vi.kind === 'file') {
+    return { top: `<video class="dev-video-file" src="${esc(vi.src)}" ${pic ? `poster="${esc(pic)}"` : ''} controls playsinline preload="metadata"></video>`, bottom: '' };
+  }
+  const top = pic ? `<a class="dev-img" href="${esc(pic)}" target="_blank" rel="noopener" aria-label="Open picture"><img src="${esc(pic)}" alt="${alt}" loading="lazy" onerror="this.parentNode.remove()"></a>` : '';
+  const bottom = vi && vi.kind === 'link' ? `<a class="btn btn-sm btn-ghost" style="margin-top:6px" href="${esc(vi.href)}" target="_blank" rel="noopener">▶ Video</a>` : '';
+  return { top, bottom };
+}
 function devCardInner(v) {
-  const imgLink = v.image || (looksLikeImage(v.video) ? v.video : '');
-  const img = imageSrc(imgLink);
-  const video = imgLink === v.video ? '' : v.video;
-  return `${img ? `<a class="dev-img" href="${esc(img)}" target="_blank" rel="noopener" aria-label="Open picture"><img src="${esc(img)}" alt="${esc(v.title || 'Today’s Word')}" loading="lazy" onerror="this.parentNode.remove()"></a>` : ''}<div class="eyebrow">${esc(v.theme || '')}</div><h3>${esc(v.title)}</h3>
+  const media = devMediaHtml(v);
+  return `${media.top}<div class="eyebrow">${esc(v.theme || '')}</div><h3>${esc(v.title)}</h3>
     ${v.verse ? `<p class="verse">“${esc(v.verse)}”</p>` : ''}${v.verseRef ? `<div class="ref">${esc(v.verseRef)}</div>` : ''}
     ${v.body ? `<p class="small muted" style="margin-top:8px;white-space:pre-line">${esc(v.body)}</p>` : ''}
-    ${safeUrl(video) ? `<a class="btn btn-sm btn-ghost" style="margin-top:6px" href="${esc(video)}" target="_blank" rel="noopener">▶ Video</a>` : ''}`;
+    ${media.bottom}`;
 }
+// Tap (or Enter) on a Today's Word video cover → play it in place. One listener for the whole app.
+function playDevVideo(box) {
+  if (!box || box.querySelector('iframe')) return;
+  box.innerHTML = `<iframe src="${esc(box.dataset.embed)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="Video"></iframe>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.dev-video[data-embed]'); if (b) playDevVideo(b); });
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('dev-video')) { e.preventDefault(); playDevVideo(e.target); } });
+
 function langButtons(langs, cur, attr) {
   return `<div class="dev-langs" role="group" aria-label="Language">${DEV_LANGS.filter(([k]) => langs.includes(k)).map(([k, l]) =>
     `<button class="dev-lang ${k === cur ? 'on' : ''}" ${attr}="${k}" aria-pressed="${k === cur}">${esc(l)}</button>`).join('')}</div>`;
@@ -1054,7 +1091,7 @@ function demoApi(action, p) {
     { id: 'advent', title: 'Advent 2026', subtitle: 'Waiting for the King', count: 0 }];
   const notes = { 'stew-1': { id: 'stew-1', title: 'The Parable of the Talents', scripture: 'Matthew 25:14–30', outline: '# Everything we have is entrusted\n- The master gave to each according to his [[ability]].\n- We are not owners but [[stewards]].\n# Faithfulness, not size\n- The reward was the same for 5 and 2 talents: "Well done, good and [[faithful]] servant."\n# Fear buries potential\n- The third servant hid his talent because he was [[afraid]].\n> Reflect: What has God placed in my hands this week?' } };
   const devos = [
-    { date: iso(0), language: 'EN', title: 'Steady in Every Season', verseRef: 'Psalm 46:1', verse: 'God is our refuge and strength, a very present help in trouble.', body: 'Whatever this week holds, God is not distant. He is present — right here, right now. Take a moment to hand Him the thing you are carrying.', theme: 'Trust', image: 'icons/gcc-logo-1400.jpg' },
+    { date: iso(0), language: 'EN', title: 'Steady in Every Season', verseRef: 'Psalm 46:1', verse: 'God is our refuge and strength, a very present help in trouble.', body: 'Whatever this week holds, God is not distant. He is present — right here, right now. Take a moment to hand Him the thing you are carrying.', theme: 'Trust', image: 'icons/gcc-logo-1400.jpg', video: 'https://youtu.be/5dV3QXzzwiQ' },
     { date: iso(0), language: 'HI', title: 'हर मौसम में स्थिर', verseRef: 'भजन संहिता 46:1', verse: '(यहाँ हिंदी बाइबिल से पद आएगा)', body: 'इस सप्ताह चाहे कुछ भी हो, परमेश्वर दूर नहीं है। वह अभी, यहीं आपके साथ है।', theme: 'भरोसा' },
     { date: iso(0), language: 'KH', title: '[Khasi title]', verseRef: 'Psalm 46:1', verse: '', body: '[Khasi devotional text]', theme: '' },
     { date: iso(-1), language: 'EN', title: 'Light in the Darkness', verseRef: 'John 1:5', verse: 'And the light shineth in darkness; and the darkness comprehended it not.', body: 'Advent reminds us that the darkest night is not the end of the story.', theme: 'Advent' }
