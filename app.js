@@ -373,9 +373,7 @@ async function pageHome() {
   app.innerHTML = `
     ${heroHtml(d)}
     ${dev ? `<div class="section"><h2>${t('todaysWord')}</h2><a href="#/devotionals">${t('devotionals')} →</a></div>
-      <div class="card verse-card"><div class="eyebrow">${esc(dev.theme || '')}</div><h3>${esc(dev.title)}</h3>
-      ${dev.verse ? `<p class="verse">“${esc(dev.verse)}”</p><div class="ref">${esc(dev.verseRef)}</div>` : ''}
-      <p class="small muted" style="margin-top:8px">${esc(dev.body)}</p></div>` : ''}
+      <div class="card verse-card" id="devCard"><div id="devLangs"></div><div id="devBody">${devCardInner(dev)}</div></div>` : ''}
 
     <div class="section" style="margin-top:18px"><div class="quick" style="width:100%">
       <a href="#/watch"><span class="ico">🎬</span>${t('sermons')}</a>
@@ -405,6 +403,7 @@ async function pageHome() {
     <div class="card" style="margin-top:22px"><div class="newhere row"><div class="spacer"><h3>${t('newHere')}</h3><p class="small muted">${t('connectCardIntro')}</p></div></div>
       <a class="btn btn-block" href="#/newhere">${t('connectCard')} →</a></div>
     ${contactFooter()}`;
+  loadDevLanguages(dev);
 }
 
 function contactFooter() {
@@ -653,12 +652,57 @@ async function pageSeries(id) {
     <div class="card tight" style="margin-top:14px">${d.sermons.length ? d.sermons.map(sermonRow).join('') : emptyView()}</div>`;
 }
 
+/* ---------- Today's Word in English / हिंदी / Khasi ----------
+ * Each language is its own row in the Devotionals sheet (Language = EN, HI or KH).
+ * The buttons appear on any day that has more than one language filled in. */
+const DEV_LANGS = [['EN', 'English'], ['HI', 'हिंदी'], ['KH', 'Khasi']];
+const devHas = v => !!(String(v.title || '').trim() || String(v.body || '').trim() || String(v.verse || '').trim());   // skip rows not yet translated
+const devLangOf = v => { const L = String(v.language || 'EN').toUpperCase(); return (L === 'BOTH' || !L) ? 'EN' : L; };
+function devCardInner(v) {
+  return `<div class="eyebrow">${esc(v.theme || '')}</div><h3>${esc(v.title)}</h3>
+    ${v.verse ? `<p class="verse">“${esc(v.verse)}”</p>` : ''}${v.verseRef ? `<div class="ref">${esc(v.verseRef)}</div>` : ''}
+    ${v.body ? `<p class="small muted" style="margin-top:8px;white-space:pre-line">${esc(v.body)}</p>` : ''}
+    ${safeUrl(v.video) ? `<a class="btn btn-sm btn-ghost" style="margin-top:6px" href="${esc(v.video)}" target="_blank" rel="noopener">▶ Video</a>` : ''}`;
+}
+function langButtons(langs, cur, attr) {
+  return `<div class="dev-langs" role="group" aria-label="Language">${DEV_LANGS.filter(([k]) => langs.includes(k)).map(([k, l]) =>
+    `<button class="dev-lang ${k === cur ? 'on' : ''}" ${attr}="${k}" aria-pressed="${k === cur}">${esc(l)}</button>`).join('')}</div>`;
+}
+async function loadDevLanguages(dev) {
+  if (!dev || !$('#devCard')) return;
+  let all;
+  try { all = (await api('devotionals', { lang: 'all' })).devotionals || []; } catch (_) { return; }
+  const day = String(dev.date || '').slice(0, 10);
+  const byLang = {};
+  all.filter(v => devHas(v) && String(v.date || '').slice(0, 10) === day).forEach(v => { const L = devLangOf(v); if (!byLang[L]) byLang[L] = v; });
+  const langs = Object.keys(byLang);
+  if (langs.length < 2 || !$('#devCard')) return;
+  let cur = store.get('devLang', 'EN'); if (!byLang[cur]) cur = byLang.EN ? 'EN' : langs[0];
+  const draw = () => {
+    $('#devLangs').innerHTML = langButtons(langs, cur, 'data-dl');
+    $('#devBody').innerHTML = devCardInner(byLang[cur]);
+    $$('#devLangs .dev-lang').forEach(b => b.addEventListener('click', () => { cur = b.dataset.dl; store.set('devLang', cur); draw(); }));
+  };
+  draw();
+}
+
 async function pageDevotionals() {
-  const d = await api('devotionals');
-  app.innerHTML = `${backLink('#/home')}<h1>${t('devotionals')}</h1><div class="stack" style="margin-top:14px">
-    ${(d.devotionals || []).map(v => `<div class="card verse-card"><div class="eyebrow">${esc(fmtDate(v.date, { weekday: 'long', day: 'numeric', month: 'short' }))}${v.theme ? ' · ' + esc(v.theme) : ''}</div>
-      <h3>${esc(v.title)}</h3>${v.verse ? `<p class="verse">“${esc(v.verse)}”</p><div class="ref">${esc(v.verseRef)}</div>` : ''}
-      <p class="small" style="margin-top:8px">${esc(v.body)}</p>${safeUrl(v.video) ? `<a class="btn btn-sm btn-ghost" href="${esc(v.video)}" target="_blank" rel="noopener">▶ Video</a>` : ''}</div>`).join('') || emptyView()}</div>`;
+  const d = await api('devotionals', { lang: 'all' });
+  const list = (d.devotionals || []).filter(devHas);
+  const langs = DEV_LANGS.map(([k]) => k).filter(k => list.some(v => devLangOf(v) === k));
+  let cur = store.get('devLang', 'EN'); if (!langs.includes(cur)) cur = langs.includes('EN') ? 'EN' : (langs[0] || 'EN');
+  app.innerHTML = `${backLink('#/home')}<h1>${t('devotionals')}</h1>
+    ${langs.length > 1 ? `<div id="dlBar" style="margin-top:12px"></div>` : ''}<div class="stack" id="dlList" style="margin-top:14px"></div>`;
+  const draw = () => {
+    if ($('#dlBar')) {
+      $('#dlBar').innerHTML = langButtons(langs, cur, 'data-dl');
+      $$('#dlBar .dev-lang').forEach(b => b.addEventListener('click', () => { cur = b.dataset.dl; store.set('devLang', cur); draw(); }));
+    }
+    const rows = list.filter(v => langs.length < 2 || devLangOf(v) === cur);
+    $('#dlList').innerHTML = rows.map(v => `<div class="card verse-card"><div class="eyebrow">${esc(fmtDate(v.date, { weekday: 'long', day: 'numeric', month: 'short' }))}${v.theme ? ' · ' + esc(v.theme) : ''}</div>
+      ${devCardInner(Object.assign({}, v, { theme: '' })).replace('<div class="eyebrow"></div>', '')}</div>`).join('') || emptyView();
+  };
+  draw();
 }
 
 async function pageConnect() {
@@ -999,6 +1043,7 @@ function demoApi(action, p) {
   const devos = [
     { date: iso(0), language: 'EN', title: 'Steady in Every Season', verseRef: 'Psalm 46:1', verse: 'God is our refuge and strength, a very present help in trouble.', body: 'Whatever this week holds, God is not distant. He is present — right here, right now. Take a moment to hand Him the thing you are carrying.', theme: 'Trust' },
     { date: iso(0), language: 'HI', title: 'हर मौसम में स्थिर', verseRef: 'भजन संहिता 46:1', verse: '(यहाँ हिंदी बाइबिल से पद आएगा)', body: 'इस सप्ताह चाहे कुछ भी हो, परमेश्वर दूर नहीं है। वह अभी, यहीं आपके साथ है।', theme: 'भरोसा' },
+    { date: iso(0), language: 'KH', title: '[Khasi title]', verseRef: 'Psalm 46:1', verse: '', body: '[Khasi devotional text]', theme: '' },
     { date: iso(-1), language: 'EN', title: 'Light in the Darkness', verseRef: 'John 1:5', verse: 'And the light shineth in darkness; and the darkness comprehended it not.', body: 'Advent reminds us that the darkest night is not the end of the story.', theme: 'Advent' }
   ];
   const bulletin = [
@@ -1032,7 +1077,7 @@ function demoApi(action, p) {
     case 'sermons': return { sermons, series, channels: demoChannels() };
     case 'sermon': { const s = sermons.find(x => x.id === p.id) || sermons[0]; const sr = series.find(x => x.id === s.series); return { sermon: s, notes: notes[s.notesId] || null, series: sr ? { id: sr.id, title: sr.title } : null, related: sermons.filter(x => x.id !== s.id && (!sr || x.series === sr.id)) }; }
     case 'series': { const sr = series.find(x => x.id === p.id) || series[0]; return { series: sr, sermons: sermons.filter(x => x.series === sr.id).reverse() }; }
-    case 'devotionals': return { devotionals: devos.filter(L) };
+    case 'devotionals': return { devotionals: p.lang === 'all' ? devos : devos.filter(L) };
     case 'bulletin': return { bulletin: bulletin.filter(L) };
     case 'events': return { events: events.filter(L) };
     case 'groups': return { groups };

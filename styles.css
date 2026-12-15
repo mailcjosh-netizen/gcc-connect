@@ -415,3 +415,8 @@ textarea.input { min-height: 110px; resize: vertical; }
 .hero2-actions .btn { white-space: nowrap; padding: 12px 8px; font-size: .95rem; }
 .hero2.no-photo .hero2-emblem { width: 38%; top: 40%; }
 @media (max-width: 370px) { .hero2-actions .btn { font-size: .88rem; } .hero2 h1 { font-size: 1.65rem; } }
+
+/* ---------- Today's Word language buttons ---------- */
+.dev-langs { display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--line); margin-bottom: 10px; }
+.dev-lang { border: 0; background: transparent; color: var(--muted); font-weight: 700; font-size: .82rem; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+.dev-lang.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
