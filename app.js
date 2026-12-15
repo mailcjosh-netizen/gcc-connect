@@ -656,13 +656,26 @@ async function pageSeries(id) {
  * Each language is its own row in the Devotionals sheet (Language = EN, HI or KH).
  * The buttons appear on any day that has more than one language filled in. */
 const DEV_LANGS = [['EN', 'English'], ['HI', 'हिंदी'], ['KH', 'Khasi']];
-const devHas = v => !!(String(v.title || '').trim() || String(v.body || '').trim() || String(v.verse || '').trim());   // skip rows not yet translated
+const devHas = v => !!(String(v.title || '').trim() || String(v.body || '').trim() || String(v.verse || '').trim() || String(v.image || '').trim());   // skip rows not yet translated
 const devLangOf = v => { const L = String(v.language || 'EN').toUpperCase(); return (L === 'BOTH' || !L) ? 'EN' : L; };
+/* Picture links: Google Drive share links are turned into a direct image; other https image links are used as they are.
+ * A picture link pasted into VideoUrl by mistake is shown as a picture too. */
+function imageSrc(u) {
+  u = String(u || '').trim(); if (!u) return '';
+  const m = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)([\w-]{20,})/) || u.match(/[?&]id=([\w-]{20,})/);
+  if (/drive\.google\.com/.test(u) && m) return `https://drive.google.com/thumbnail?id=${m[1]}&sz=w1600`;
+  if (/^(images|icons)\/[\w.\-\/]+\.(jpe?g|png|webp|gif)$/i.test(u)) return u;   // a picture uploaded to the GitHub images folder
+  return safeUrl(u);
+}
+const looksLikeImage = u => /\.(jpe?g|png|webp|gif)(\?|$)/i.test(u || '') || /drive\.google\.com\/(file\/d\/|open\?id=|uc\?)/.test(u || '');
 function devCardInner(v) {
-  return `<div class="eyebrow">${esc(v.theme || '')}</div><h3>${esc(v.title)}</h3>
+  const imgLink = v.image || (looksLikeImage(v.video) ? v.video : '');
+  const img = imageSrc(imgLink);
+  const video = imgLink === v.video ? '' : v.video;
+  return `${img ? `<a class="dev-img" href="${esc(img)}" target="_blank" rel="noopener" aria-label="Open picture"><img src="${esc(img)}" alt="${esc(v.title || 'Today’s Word')}" loading="lazy" onerror="this.parentNode.remove()"></a>` : ''}<div class="eyebrow">${esc(v.theme || '')}</div><h3>${esc(v.title)}</h3>
     ${v.verse ? `<p class="verse">“${esc(v.verse)}”</p>` : ''}${v.verseRef ? `<div class="ref">${esc(v.verseRef)}</div>` : ''}
     ${v.body ? `<p class="small muted" style="margin-top:8px;white-space:pre-line">${esc(v.body)}</p>` : ''}
-    ${safeUrl(v.video) ? `<a class="btn btn-sm btn-ghost" style="margin-top:6px" href="${esc(v.video)}" target="_blank" rel="noopener">▶ Video</a>` : ''}`;
+    ${safeUrl(video) ? `<a class="btn btn-sm btn-ghost" style="margin-top:6px" href="${esc(video)}" target="_blank" rel="noopener">▶ Video</a>` : ''}`;
 }
 function langButtons(langs, cur, attr) {
   return `<div class="dev-langs" role="group" aria-label="Language">${DEV_LANGS.filter(([k]) => langs.includes(k)).map(([k, l]) =>
@@ -1041,7 +1054,7 @@ function demoApi(action, p) {
     { id: 'advent', title: 'Advent 2026', subtitle: 'Waiting for the King', count: 0 }];
   const notes = { 'stew-1': { id: 'stew-1', title: 'The Parable of the Talents', scripture: 'Matthew 25:14–30', outline: '# Everything we have is entrusted\n- The master gave to each according to his [[ability]].\n- We are not owners but [[stewards]].\n# Faithfulness, not size\n- The reward was the same for 5 and 2 talents: "Well done, good and [[faithful]] servant."\n# Fear buries potential\n- The third servant hid his talent because he was [[afraid]].\n> Reflect: What has God placed in my hands this week?' } };
   const devos = [
-    { date: iso(0), language: 'EN', title: 'Steady in Every Season', verseRef: 'Psalm 46:1', verse: 'God is our refuge and strength, a very present help in trouble.', body: 'Whatever this week holds, God is not distant. He is present — right here, right now. Take a moment to hand Him the thing you are carrying.', theme: 'Trust' },
+    { date: iso(0), language: 'EN', title: 'Steady in Every Season', verseRef: 'Psalm 46:1', verse: 'God is our refuge and strength, a very present help in trouble.', body: 'Whatever this week holds, God is not distant. He is present — right here, right now. Take a moment to hand Him the thing you are carrying.', theme: 'Trust', image: 'icons/gcc-logo-1400.jpg' },
     { date: iso(0), language: 'HI', title: 'हर मौसम में स्थिर', verseRef: 'भजन संहिता 46:1', verse: '(यहाँ हिंदी बाइबिल से पद आएगा)', body: 'इस सप्ताह चाहे कुछ भी हो, परमेश्वर दूर नहीं है। वह अभी, यहीं आपके साथ है।', theme: 'भरोसा' },
     { date: iso(0), language: 'KH', title: '[Khasi title]', verseRef: 'Psalm 46:1', verse: '', body: '[Khasi devotional text]', theme: '' },
     { date: iso(-1), language: 'EN', title: 'Light in the Darkness', verseRef: 'John 1:5', verse: 'And the light shineth in darkness; and the darkness comprehended it not.', body: 'Advent reminds us that the darkest night is not the end of the story.', theme: 'Advent' }
